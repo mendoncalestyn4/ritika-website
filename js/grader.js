@@ -93,8 +93,6 @@
         el("span", null, "Answers: ", el("b", { text: String(answers.filter(a => a.submitted_at).length) })),
         mcqScore(answers));
       $("link-note").textContent = `Video links stop working after ${Math.round((cfg.SIGNED_URL_SECONDS || 900) / 60)} minutes. Tap "Reload videos" if one won't play.`;
-      const hasVideos = answers.some(a => a.video_path);
-      $("btn-delete-videos").classList.toggle("hidden", !(cfg.GRADERS_CAN_DELETE_VIDEOS && hasVideos));
 
       const list = $("answer-list");
       list.replaceChildren();
@@ -244,28 +242,9 @@
         g.improvement ? el("div", null, el("i", { text: "To improve: " }), g.improvement) : null)));
   }
 
-  async function deleteVideos() {
-    if (!currentAttempt) return;
-    if (!confirm("Delete all videos in this attempt? This can't be undone. The questions, times, scores and comments stay.")) return;
-    show("loading");
-    try {
-      const answers = await q(() => App.sb().from("answers").select("id, video_path").eq("attempt_id", currentAttempt).not("video_path", "is", null));
-      const paths = answers.map(a => a.video_path);
-      if (paths.length) {
-        await q(() => App.sb().storage.from("answers").remove(paths));
-        await q(() => App.sb().from("answers").update({ video_path: null, video_deleted_at: new Date().toISOString() })
-          .in("id", answers.map(a => a.id)).select("id"));
-      }
-      await openAttempt(currentAttempt);
-    } catch (e) {
-      problem(e, () => openAttempt(currentAttempt));
-    }
-  }
-
   $("btn-back").addEventListener("click", () => { history.pushState(null, "", location.pathname); currentAttempt = null; loadList(); });
   $("btn-refresh").addEventListener("click", loadList);
   $("btn-reload-videos").addEventListener("click", () => openAttempt(currentAttempt));
-  $("btn-delete-videos").addEventListener("click", deleteVideos);
   window.addEventListener("popstate", () => {
     const id = location.hash.slice(1);
     if (id === "questions") loadQuestions();

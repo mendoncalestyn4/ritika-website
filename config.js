@@ -20,10 +20,7 @@ window.APP_CONFIG = {
   VIDEO_BITS_PER_SECOND: 1200000,
 
   /* How long a grader's video link keeps working, in seconds. */
-  SIGNED_URL_SECONDS: 900,
-
-  /* Show the "Delete videos" button on the grader page. */
-  GRADERS_CAN_DELETE_VIDEOS: true
+  SIGNED_URL_SECONDS: 900
 };
 
 /* The other open decisions are switches on the server, so the candidate

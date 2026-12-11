@@ -326,10 +326,7 @@
         },
         async remove(paths) {
           await later();
-          if (role() !== "grader") return { data: [], error: null };
-          paths.forEach(p => delete db.objects[p]);
-          save();
-          return { data: paths.map(p => ({ name: p })), error: null };
+          return { data: [], error: null };  // no one may delete videos
         }
       };
     }

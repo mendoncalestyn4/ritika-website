@@ -10,7 +10,7 @@ port, mode = int(sys.argv[1]), sys.argv[2]
 TEST_CONFIG = b"""window.APP_CONFIG = {
   SUPABASE_URL: "https://mocktest.supabase.co",
   SUPABASE_ANON_KEY: "mock-anon-key-for-local-tests-only",
-  VIDEO_BITS_PER_SECOND: 1200000, SIGNED_URL_SECONDS: 900, GRADERS_CAN_DELETE_VIDEOS: true };"""
+  VIDEO_BITS_PER_SECOND: 1200000, SIGNED_URL_SECONDS: 900 };"""
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):

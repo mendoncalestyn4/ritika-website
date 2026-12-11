@@ -541,7 +541,10 @@ wait_for(visible("screen-welcome"), 10)
 go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
 check("welcome mentions multiple choice", "multiple choice" in txt("#screen-welcome"))
 check("welcome says round 50 is ready", txt("#round-note") == "Round 50 is ready: 3 questions", txt("#round-note"))
-ensure_fake_camera(); pump(1)
+for _ in range(5):  # the fake camera must still be in place after the page settles
+    ensure_fake_camera(); pump(1)
+    if js("return String(navigator.mediaDevices.getUserMedia).includes('fakeStream')"):
+        break
 click("#btn-real")
 check("multiple-choice screen shows", wait_for(visible("screen-mcq"), 8) and txt("#mcq-tag") == "Question 1 of 3")
 check("4 options, Submit off until she picks", js("return document.querySelectorAll('.mcq-opt').length") == 4 and js("return document.getElementById('btn-mcq-submit').disabled"))

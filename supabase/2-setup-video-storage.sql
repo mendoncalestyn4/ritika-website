@@ -6,7 +6,8 @@
 --
 --  Makes a PRIVATE storage bucket called "answers". Nobody can open a
 --  video by guessing its address. Graders get a short-lived link only
---  after they log in.
+--  after they log in. Videos are kept for good: nobody can delete them
+--  from the site.
 --
 --  Files are saved as:  <candidate id>/<attempt id>/<answer id>.mp4
 -- =====================================================================
@@ -51,10 +52,10 @@ create policy "answers: candidate rewatches own if allowed" on storage.objects
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
--- Graders: may delete videos (the "Delete videos" button on the grader page).
+-- Nobody who logs in to the site can delete or replace a video: there is
+-- no delete or update rule, so the videos stay here for good. (An earlier
+-- version let graders delete them; this removes that.) Only you, as owner
+-- of the Supabase project, could remove a file from the dashboard.
 drop policy if exists "answers: graders delete" on storage.objects;
-create policy "answers: graders delete" on storage.objects
-  for delete to authenticated
-  using (bucket_id = 'answers' and public.is_grader());
 
 select 'Video storage ready. Now create the 3 accounts and run 3-add-people.sql.' as next_step;

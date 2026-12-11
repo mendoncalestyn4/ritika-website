@@ -45,7 +45,7 @@ Tested: 110 database checks, a database stress test, and 111 click-through check
 - [ ] Follow SETUP.md: Supabase project with 2FA, run the 3 SQL scripts, create the 3 accounts, turn off sign-ups, paste URL and anon key into config.js
 - [ ] Add the real questions on the grader page (Questions tab) and turn off the 2 samples
 - [ ] Test on her phone with the checklist in SETUP.md step 9
-- [ ] Decide: delete videos after grading or keep them (the button exists)
+- [x] Videos are kept for good (no delete button; nobody can delete them from the site)
 
 Notes for the next chat:
 - Claude's cloud workspace can't reach `*.supabase.co`, so the real-project test is on the owner's side.

@@ -53,7 +53,7 @@ The questions live only on the server. She gets one at a time, so she can't read
 - `allow_retakes`: when she has done every round, can she redo the latest one? (on). New rounds always open, whatever this says.
 - `score_max`: top score graders can give (10)
 
-Deleting videos: the grader page has a **Delete this attempt's videos** button (scores and comments stay). To hide the button, set `GRADERS_CAN_DELETE_VIDEOS: false` in `config.js`.
+Videos are kept for good in the private `answers` storage. Nobody can delete or replace them from the site, not even graders. Only you, as owner of the Supabase project, could remove one from the dashboard (Storage → answers). Keep an eye on storage space: Supabase → Project Settings → Usage shows how much is used.
 
 ## 9. Try it
 Open the site (GitHub Pages link) on her phone, log in as the candidate, do the practice and the real questions. Then log in as yourself on any device and check the grader page shows the videos.

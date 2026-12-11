@@ -190,7 +190,8 @@ grant select on public.profiles, public.settings, public.questions,
                 public.attempts, public.answers, public.grades
   to authenticated;
 grant insert, update, delete on public.grades to authenticated;
-grant update (video_path, video_deleted_at) on public.answers to authenticated;
+-- Videos are kept for good: nobody can change or clear an answer's video.
+revoke update on public.answers from anon, authenticated;
 
 -- profiles
 drop policy if exists "profiles: own row or grader" on public.profiles;
@@ -229,10 +230,8 @@ create policy "answers: candidate reads own if allowed" on public.answers
   using (public.owns_attempt(attempt_id)
          and (public.setting_rewatch() or public.setting_sees_grades()));
 
+-- (An earlier version let graders mark videos as deleted. Removed: videos are kept.)
 drop policy if exists "answers: graders mark videos deleted" on public.answers;
-create policy "answers: graders mark videos deleted" on public.answers
-  for update to authenticated
-  using (public.is_grader()) with check (public.is_grader());
 
 -- grades
 drop policy if exists "grades: graders read all" on public.grades;

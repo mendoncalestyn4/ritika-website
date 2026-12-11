@@ -139,7 +139,10 @@ select test.check('g1: cannot change time taken', test.try(format($q$update publ
 select test.check('g1: cannot note time away', test.try(format($q$select public.note_away('%s', 9, 9)$q$, :'ans2')), 'blocked');
 select test.check('g1: cannot insert questions directly', test.try($q$insert into public.questions (text) values ('x')$q$), 'blocked');
 select test.check('g1: cannot edit questions directly', test.val($q$with u as (update public.questions set text = 'x' returning 1) select count(*) from u$q$), 'blocked');
-select test.check('g1: can mark video deleted', test.try(format($q$update public.answers set video_path = video_path, video_deleted_at = null where id = '%s'$q$, :'ans1')), 'ok');
+select test.check('g1: cannot clear a video from an answer', test.try(format($q$update public.answers set video_path = null where id = '%s'$q$, :'ans1')), 'blocked');
+select test.check('g1: cannot delete videos', test.val($q$with d as (delete from storage.objects returning 1) select count(*) from d$q$), '0');
+select test.check('g1: cannot replace videos', test.val($q$with u as (update storage.objects set name = name returning 1) select count(*) from u$q$), '0');
+select test.check('g1: video still there', test.val('select count(*) from storage.objects'), '1');
 reset role;
 
 -- ---------------- grader 2 ----------------
