@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'self'; object-src 'none'">
+<title>Cabin Crew Assessment</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">✈ Cabin Crew <span>Assessment</span></div>
+  <div class="right">
+    <div class="sizes" role="group" aria-label="Text size">
+      <button class="a1" data-size="small"  aria-label="Small text">A</button>
+      <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+      <button class="a3" data-size="large"  aria-label="Large text">A</button>
+      <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+    </div>
+    <button class="link-btn" id="btn-signout">Log out</button>
+  </div>
+</header>
+
+<main>
+  <section id="screen-loading" class="card center">
+    <div class="spinner" aria-hidden="true"></div>
+    <p class="muted" id="loading-text">Loading…</p>
+  </section>
+
+  <!-- WELCOME -->
+  <section id="screen-welcome" class="card hidden">
+    <h1 id="welcome-title">Welcome 👋</h1>
+    <div id="round-note" class="round-note hidden"></div>
+    <ul class="steps">
+      <li>Tap the <b>A</b> buttons at the top to make the text bigger or smaller.</li>
+      <li>You start with a <b>practice question</b>. It isn't marked and isn't sent to anyone.</li>
+      <li>Each question gives you <b>time to read it</b> (a countdown shows how long), then <b>recording starts on its own</b>. You can also start sooner.</li>
+      <li>Once recording starts, <b>the question disappears</b>. Answer by talking to the camera. There's no pause and no re-recording.</li>
+      <li>Tap <b>I'm done</b> when you finish, or recording stops when the time runs out.</li>
+      <li>After each answer you get a <b>break</b>. You can watch your answer back while it sends, then tick when you're ready for the next question.</li>
+    </ul>
+    <p class="muted">When asked, tap <b>Allow</b> so the site can use your camera and microphone.</p>
+    <div id="resume-note" class="notice hidden"></div>
+    <button class="btn gold" id="btn-start">Start practice</button>
+    <button class="btn outline hidden" id="btn-skip-practice">Skip practice and continue the assessment</button>
+    <button class="btn outline hidden" id="btn-past">See my answers and feedback</button>
+  </section>
+
+  <!-- CAMERA ERROR -->
+  <section id="screen-error" class="card hidden">
+    <h2>Camera not available</h2>
+    <div class="error" id="error-text"></div>
+    <button class="btn" id="btn-retry">Try again</button>
+  </section>
+
+  <!-- CONNECTION / SERVER PROBLEM -->
+  <section id="screen-problem" class="card hidden">
+    <h2 id="problem-title">Connection problem</h2>
+    <div class="error" id="problem-text"></div>
+    <button class="btn" id="btn-problem-retry">Try again</button>
+    <button class="btn outline hidden" id="btn-problem-home">Back to start</button>
+  </section>
+
+  <!-- QUESTION -->
+  <section id="screen-question" class="card hidden">
+    <span class="tag" id="q-tag">Question 1</span>
+    <div class="question" id="q-text"></div>
+    <div class="question muted hidden" id="q-hidden-note">The question is hidden while you answer.</div>
+
+    <div class="video-wrap">
+      <video id="live" autoplay muted playsinline></video>
+      <div class="rec-badge hidden" id="rec-badge"><span class="rec-dot"></span> REC</div>
+      <div class="overlay-count" id="prep-overlay">
+        <div>Recording starts in</div>
+        <div class="big" id="prep-count">10</div>
+      </div>
+    </div>
+
+    <div id="prep-controls">
+      <button class="btn outline" id="btn-start-now">I'm ready, start recording now</button>
+    </div>
+
+    <div id="rec-controls" class="hidden">
+      <div class="timer-row">
+        <span class="muted">Time left</span>
+        <span class="timer" id="timer">1:00</span>
+      </div>
+      <div class="bar" id="bar"><div id="bar-fill"></div></div>
+      <button class="btn red" id="btn-done">I'm done</button>
+    </div>
+  </section>
+
+  <!-- AFTER PRACTICE -->
+  <section id="screen-practice-done" class="card hidden">
+    <h2>Practice finished ✅</h2>
+    <p>Here's your practice answer. Check you can see and hear yourself clearly.</p>
+    <video id="practice-video" class="player" controls playsinline></video>
+    <div class="meta" id="practice-meta"></div>
+    <button class="btn outline" id="btn-practice-again">Practise again</button>
+    <button class="btn gold" id="btn-real">Start the real assessment</button>
+  </section>
+
+  <!-- BREATHER AFTER EACH QUESTION -->
+  <section id="screen-review" class="card hidden">
+    <span class="tag" id="rv-tag">Question 1 done</span>
+    <h2>Take a breather</h2>
+    <p id="rv-intro">Watch your answer back if you like. Take as long as you need.</p>
+    <video id="rv-video" class="player" controls playsinline></video>
+    <div class="meta" id="rv-meta"></div>
+    <div class="bar up"><div id="rv-fill"></div></div>
+    <p class="muted small" id="rv-status">Sending your answer…</p>
+    <label class="tick"><input type="checkbox" id="rv-ready"> <span id="rv-ready-text">I'm ready for the next question</span></label>
+    <button class="btn gold" id="btn-rv-next" disabled>Next question</button>
+  </section>
+
+  <!-- UPLOADING -->
+  <section id="screen-uploading" class="card hidden">
+    <h2>Sending your answer…</h2>
+    <p>Please keep this page open.</p>
+    <div class="bar up" id="up-bar"><div id="up-fill"></div></div>
+    <p class="muted small" id="up-text">Starting…</p>
+  </section>
+
+  <!-- UPLOAD FAILED -->
+  <section id="screen-upload-failed" class="card hidden">
+    <h2>Your answer didn't send</h2>
+    <div class="error" id="upfail-text"></div>
+    <p>Your video is still on this phone. You can:</p>
+    <button class="btn gold" id="btn-up-retry">Try sending again</button>
+    <a class="btn outline" id="btn-up-save" href="#" download>Save the video to this phone</a>
+    <button class="btn outline" id="btn-up-skip">Carry on without sending it</button>
+    <p class="muted small">If you carry on, the graders will see that this video didn't arrive. Save it first so you can send it to them another way.</p>
+  </section>
+
+  <!-- FINISHED -->
+  <section id="screen-finished" class="hidden">
+    <div class="card">
+      <h1 id="finish-title">All done! 🎉</h1>
+      <p>Thank you. Your answers have been sent to the graders. Their feedback will show under <b>See my answers and feedback</b> once they've reviewed them.</p>
+      <div id="finish-warn" class="notice hidden"></div>
+      <button class="btn outline hidden" id="btn-finish-past">See my answers and feedback</button>
+      <button class="btn outline" id="btn-finish-home">Back to start</button>
+    </div>
+  </section>
+
+  <!-- MESSAGE (for example: already taken) -->
+  <section id="screen-message" class="card hidden">
+    <h2 id="message-title"></h2>
+    <p id="message-text"></p>
+    <button class="btn outline" id="btn-message-home">Back</button>
+  </section>
+
+  <!-- PAST ANSWERS (only if the owner switches it on) -->
+  <section id="screen-past" class="hidden">
+    <div class="card">
+      <h1>My answers</h1>
+      <div id="past-list"></div>
+      <button class="btn outline" id="btn-past-back">Back</button>
+    </div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="vendor/supabase-2.120.0.js"></script>
+<script src="js/app.js"></script>
+<script src="js/assessment.js"></script>
+</body>
+</html>

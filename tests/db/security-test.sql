@@ -1,0 +1,247 @@
+-- Security tests for the setup scripts. Run by tests/db/run.sh on a
+-- throwaway local PostgreSQL. Each line prints PASS or FAIL.
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+
+create schema test;
+grant usage on schema test to anon, authenticated;
+
+-- Runs a statement as the current user. Returns 'ok' or 'blocked'.
+create function test.try(sql text) returns text language plpgsql as $$
+begin execute sql; return 'ok';
+exception when others then return 'blocked';
+end $$;
+-- Runs a query that returns one value, as the current user.
+create function test.val(sql text) returns text language plpgsql as $$
+declare r text;
+begin execute sql into r; return coalesce(r, 'null');
+exception when others then return 'blocked';
+end $$;
+create table test.results (n serial, name text, pass boolean);
+grant all on test.results to anon, authenticated;
+grant all on sequence test.results_n_seq to anon, authenticated;
+create function test.check(name text, got text, want text) returns void language plpgsql as $$
+begin insert into test.results (name, pass) values (name || ' (got ' || got || ', want ' || want || ')', got = want); end $$;
+grant execute on all functions in schema test to anon, authenticated;
+
+insert into auth.users (id, email) values
+  ('11111111-1111-1111-1111-111111111111', 'cand@test'),
+  ('22222222-2222-2222-2222-222222222222', 'g1@test'),
+  ('33333333-3333-3333-3333-333333333333', 'g2@test'),
+  ('44444444-4444-4444-4444-444444444444', 'stranger@test');
+select public.assign_role('cand@test', 'candidate', 'Candidate');
+select public.assign_role('G1@test', 'grader', 'Grader One');
+select public.assign_role('g2@test', 'grader', '');
+
+select test.check('db: feedback for her is on by default', (select candidate_sees_grades::text from public.settings), 'true');
+select test.check('db: break screen on by default', (select breather_after_each::text from public.settings), 'true');
+select test.check('db: question hidden while answering by default', (select hide_question_while_answering::text from public.settings), 'true');
+select test.check('db: sample timing 2:20 + 1:20', (select string_agg(distinct prep_seconds || '/' || answer_seconds, ',') from public.questions), '140/80');
+-- Start the tests with both "let her see" switches off.
+update public.settings set candidate_sees_grades = false, candidate_can_rewatch = false;
+
+-- ---------------- not logged in ----------------
+set role anon;
+select test.check('anon: cannot read questions', test.val('select count(*) from public.questions'), 'blocked');
+select test.check('anon: cannot start attempt', test.try('select public.start_attempt()'), 'blocked');
+select test.check('anon: cannot read storage', test.val($q$select count(*) from storage.objects$q$), '0');
+reset role;
+
+-- ---------------- account with no role ----------------
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select test.check('no role: sees no questions', test.val('select count(*) from public.questions'), '0');
+select test.check('no role: sees no settings', test.val('select count(*) from public.settings'), '0');
+select test.check('no role: cannot start attempt', test.try('select public.start_attempt()'), 'blocked');
+select test.check('no role: no practice question', test.try('select public.practice_question()'), 'blocked');
+reset role;
+
+-- ---------------- candidate ----------------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: cannot list questions', test.val('select count(*) from public.questions'), '0');
+select test.check('cand: reads settings', test.val('select count(*) from public.settings'), '1');
+select test.check('cand: gets practice question', test.val($q$select public.practice_question()->>'text' like 'Practice:%'$q$), 'true');
+select test.check('cand: cannot assign roles', test.try($q$select public.assign_role('cand@test','grader','x')$q$), 'blocked');
+select test.check('cand: cannot write grades', test.try($q$insert into public.grades (answer_id, score) values (gen_random_uuid(), 5)$q$), 'blocked');
+select test.check('cand: cannot insert attempts directly', test.try($q$insert into public.attempts (candidate_id) values ('11111111-1111-1111-1111-111111111111')$q$), 'blocked');
+select test.check('cand: cannot read other profiles', test.val('select count(*) from public.profiles'), '1');
+
+select test.check('cand: status before starting', test.val($q$select (public.my_status()->>'round') || '/' || (public.my_status()->>'questions') || '/' || (public.my_status()->>'unfinished')$q$), '1/2/false');
+select test.check('cand: cannot call pending_round', test.try($q$select public.pending_round(auth.uid())$q$), 'blocked');
+select public.start_attempt()->>'attempt_id' as a1 \gset
+select test.check('cand: status after starting', test.val($q$select public.my_status()->>'unfinished'$q$), 'true');
+select test.check('cand: start again resumes same attempt', test.val($q$select public.start_attempt()->>'attempt_id'$q$), :'a1');
+select test.check('cand: total is 2', test.val($q$select public.start_attempt()->>'total'$q$), '2');
+
+select public.next_question(:'a1') as q1 \gset
+select (:'q1'::json)->>'answer_id' as ans1 \gset
+select test.check('cand: first question is number 1', (:'q1'::json)->>'number', '1');
+select test.check('cand: first question text', (:'q1'::json)->>'text', 'SAMPLE: Tell us about a time you gave excellent customer service.');
+select test.check('cand: reload gives same question', test.val($q$select public.next_question('$q$ || :'a1' || $q$')->>'answer_id'$q$), :'ans1');
+select test.check('cand: reload counted', test.val($q$select public.next_question('$q$ || :'a1' || $q$')->>'times_shown'$q$), '3');
+select test.check('cand: next_question on fake attempt blocked', test.try($q$select public.next_question(gen_random_uuid())$q$), 'blocked');
+
+-- uploads
+select test.check('cand: upload into own folder', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/%s.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'ok');
+select test.check('cand: upload into someone else''s folder', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '22222222-2222-2222-2222-222222222222/%s/x.mp4')$q$, :'a1')), 'blocked');
+select test.check('cand: upload for made-up attempt', test.try($q$insert into storage.objects (bucket_id, name) values ('answers', '11111111-1111-1111-1111-111111111111/' || gen_random_uuid() || '/x.mp4')$q$), 'blocked');
+select test.check('cand: cannot see videos (rewatch off)', test.val('select count(*) from storage.objects'), '0');
+select test.check('cand: cannot delete videos', test.val($q$with d as (delete from storage.objects returning 1) select count(*) from d$q$), '0');
+
+-- leaving the site while the question is open
+select test.check('cand: note time away', test.try(format($q$select public.note_away('%s', 2, 9999)$q$, :'ans1')), 'ok');
+select test.check('cand: lower numbers never reduce it', test.try(format($q$select public.note_away('%s', 1, 0)$q$, :'ans1')), 'ok');
+select test.check('cand: note_away on made-up answer blocked', test.try($q$select public.note_away(gen_random_uuid(), 1, 1)$q$), 'blocked');
+
+-- submit
+select test.check('cand: submit with wrong path blocked', test.try(format($q$select public.submit_answer('%s', 30, false, 'other/path.mp4', 'video/mp4')$q$, :'ans1')), 'blocked');
+select test.check('cand: submit with path not uploaded blocked', test.try(format($q$select public.submit_answer('%s', 30, false, '%s/%s/%s.webm', 'video/webm')$q$, :'ans1', '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'blocked');
+select test.check('cand: submit answer 1', test.try(format($q$select public.submit_answer('%s', 999, false, '%s/%s/%s.mp4', 'video/mp4')$q$, :'ans1', '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'ok');
+select test.check('cand: submitting twice is harmless', test.try(format($q$select public.submit_answer('%s', 5, true, null, null)$q$, :'ans1')), 'ok');
+select test.check('cand: cannot read answers (switches off)', test.val('select count(*) from public.answers'), '0');
+select test.check('cand: cannot change answers', test.val($q$with u as (update public.answers set seconds_taken = 1 returning 1) select count(*) from u$q$), 'blocked');
+
+select public.next_question(:'a1') as q2 \gset
+select (:'q2'::json)->>'answer_id' as ans2 \gset
+select test.check('cand: second question is number 2', (:'q2'::json)->>'number', '2');
+select test.check('cand: submit answer 2 without video', test.try(format($q$select public.submit_answer('%s', 12.5, true, null, null)$q$, :'ans2')), 'ok');
+select test.check('cand: no more questions', test.val($q$select public.next_question('$q$ || :'a1' || $q$')$q$), 'null');
+select test.check('cand: finish attempt reports 1 missing video', test.val(format($q$select public.finish_attempt('%s')->>'missing_videos'$q$, :'a1')), '1');
+select test.check('cand: no upload after finishing', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/late.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1')), 'blocked');
+reset role;
+
+-- server-side values were stored correctly
+select test.check('db: seconds capped at the limit', (select seconds_taken::text from public.answers where id = :'ans1'), '80.0');
+select test.check('db: answer 1 not changed by 2nd submit', (select timed_out::text from public.answers where id = :'ans1'), 'false');
+select test.check('db: answer 2 marked upload failed', (select upload_failed::text from public.answers where id = :'ans2'), 'true');
+select test.check('db: away count stored', (select away_count::text from public.answers where id = :'ans1'), '2');
+select test.check('db: time away capped at time since shown', (select (away_seconds < 60)::text from public.answers where id = :'ans1'), 'true');
+select test.check('db: no away noted on answer 2', (select away_count::text from public.answers where id = :'ans2'), '0');
+select test.check('db: attempt 1 is round 1', (select round::text from public.attempts where id = :'a1'), '1');
+select test.check('db: reloads counted', (select times_shown::text from public.answers where id = :'ans1'), '3');
+
+-- ---------------- grader 1 ----------------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: reads all questions', test.val('select count(*) from public.questions'), '3');
+select test.check('g1: reads all answers', test.val('select count(*) from public.answers'), '2');
+select test.check('g1: reads all profiles', test.val('select count(*) from public.profiles'), '3');
+select test.check('g1: sees the video', test.val('select count(*) from storage.objects'), '1');
+select test.check('g1: adds own grade', test.try(format($q$insert into public.grades (answer_id, score, comment, improvement) values ('%s', 8, 'Good', 'Smile more')$q$, :'ans1')), 'ok');
+select test.check('g1: cannot call my_status', test.try('select public.my_status()'), 'blocked');
+select test.check('g1: cannot grade as g2', test.try(format($q$insert into public.grades (answer_id, grader_id, score) values ('%s', '33333333-3333-3333-3333-333333333333', 1)$q$, :'ans2')), 'blocked');
+select test.check('g1: cannot take the assessment', test.try('select public.start_attempt()'), 'blocked');
+select test.check('g1: cannot submit answers', test.try(format($q$select public.submit_answer('%s', 1, false, null, null)$q$, :'ans1')), 'blocked');
+select test.check('g1: cannot assign roles', test.try($q$select public.assign_role('g1@test','candidate','x')$q$), 'blocked');
+select test.check('g1: cannot change time taken', test.try(format($q$update public.answers set seconds_taken = 1 where id = '%s'$q$, :'ans1')), 'blocked');
+select test.check('g1: cannot note time away', test.try(format($q$select public.note_away('%s', 9, 9)$q$, :'ans2')), 'blocked');
+select test.check('g1: cannot insert questions directly', test.try($q$insert into public.questions (text) values ('x')$q$), 'blocked');
+select test.check('g1: cannot edit questions directly', test.val($q$with u as (update public.questions set text = 'x' returning 1) select count(*) from u$q$), 'blocked');
+select test.check('g1: can mark video deleted', test.try(format($q$update public.answers set video_path = video_path, video_deleted_at = null where id = '%s'$q$, :'ans1')), 'ok');
+reset role;
+
+-- ---------------- grader 2 ----------------
+set role authenticated;
+set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+select test.check('g2: sees g1 grade', test.val('select count(*) from public.grades'), '1');
+select test.check('g2: cannot change g1 grade', test.val($q$with u as (update public.grades set score = 1 returning 1) select count(*) from u$q$), '0');
+select test.check('g2: cannot delete g1 grade', test.val($q$with d as (delete from public.grades returning 1) select count(*) from d$q$), '0');
+reset role;
+
+-- ---------------- switches turned on ----------------
+update public.settings set candidate_can_rewatch = true, candidate_sees_grades = true;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand+switches: reads own answers', test.val('select count(*) from public.answers'), '2');
+select test.check('cand+switches: reads own grades', test.val('select count(*) from public.grades'), '1');
+select test.check('cand+switches: reads improvement tip', test.val('select improvement from public.grades'), 'Smile more');
+select test.check('cand+switches: sees own video', test.val('select count(*) from storage.objects'), '1');
+select test.check('cand+switches: still cannot list questions', test.val('select count(*) from public.questions'), '0');
+reset role;
+
+update public.settings set candidate_can_rewatch = false, candidate_sees_grades = false, allow_retakes = false;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: status when all done', test.val($q$select coalesce(public.my_status()->>'round', 'none') || '/' || (public.my_status()->>'rounds_done')$q$), 'none/1');
+select test.check('cand: all rounds done + retakes off blocks a new attempt', test.try('select public.start_attempt()'), 'blocked');
+select test.check('cand: cannot add questions', test.try($q$select public.add_question_round(array['x'])$q$), 'blocked');
+select test.check('cand: cannot change questions', test.try($q$select public.update_question(1, 'x', true)$q$), 'blocked');
+reset role;
+
+-- ---------------- rounds of questions ----------------
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: empty round refused', test.try($q$select public.add_question_round(array['', '  '])$q$), 'blocked');
+select test.check('g1: more than 20 refused', test.try($q$select public.add_question_round(array_fill('q'::text, array[21]))$q$), 'blocked');
+select test.check('g1: silly timing refused', test.try($q$select public.add_question_round(array['q'], 5000, 80)$q$), 'blocked');
+select test.check('g1: adds round 2 (empty boxes skipped)', test.val($q$select public.add_question_round(array['R2 first', '', ' R2 second '], 140, 80)$q$), '2');
+select test.check('g1: round 2 has 2 questions', test.val('select count(*) from public.questions where round = 2'), '2');
+select test.check('g1: round 2 timing', test.val($q$select prep_seconds || '/' || answer_seconds from public.questions where text = 'R2 first'$q$), '140/80');
+select test.check('g1: text trimmed', test.val($q$select count(*) from public.questions where text = 'R2 second'$q$), '1');
+select id as r2second from public.questions where text = 'R2 second' \gset
+select test.check('g1: fixes wording', test.try(format($q$select public.update_question(%s, 'R2 second (fixed)', true)$q$, :'r2second')), 'ok');
+select test.check('g1: empty wording refused', test.try(format($q$select public.update_question(%s, ' ', true)$q$, :'r2second')), 'blocked');
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: status shows round 2 ready', test.val($q$select (public.my_status()->>'round') || '/' || (public.my_status()->>'questions')$q$), '2/2');
+select public.start_attempt() as s2 \gset
+select (:'s2'::json)->>'attempt_id' as a2 \gset
+select test.check('cand: new round starts even with retakes off', (:'s2'::json)->>'round', '2');
+select test.check('cand: round 2 total is 2', (:'s2'::json)->>'total', '2');
+select public.next_question(:'a2') as r2q1 \gset
+select test.check('cand: round 2 question 1', (:'r2q1'::json)->>'text', 'R2 first');
+select test.check('cand: round 2 numbering restarts', (:'r2q1'::json)->>'number', '1');
+select test.check('cand: submit r2 q1', test.try(format($q$select public.submit_answer('%s', 10, false, null, null)$q$, (:'r2q1'::json)->>'answer_id')), 'ok');
+reset role;
+
+-- a grader adds round 3 while she is half way through round 2
+set role authenticated;
+set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+select test.check('g2: adds round 3', test.val($q$select public.add_question_round(array['R3 only'])$q$), '3');
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: resume stays on round 2', test.val($q$select public.start_attempt()->>'round'$q$), '2');
+select public.next_question(:'a2') as r2q2 \gset
+select test.check('cand: round 2 question 2 has fixed wording', (:'r2q2'::json)->>'text', 'R2 second (fixed)');
+select test.check('cand: round 2 total still 2', (:'r2q2'::json)->>'total', '2');
+select test.check('cand: submit r2 q2', test.try(format($q$select public.submit_answer('%s', 10, false, null, null)$q$, (:'r2q2'::json)->>'answer_id')), 'ok');
+select test.check('cand: round 2 has no round 3 question', test.val($q$select public.next_question('$q$ || :'a2' || $q$')$q$), 'null');
+select test.check('cand: finish round 2', test.try(format($q$select public.finish_attempt('%s')$q$, :'a2')), 'ok');
+select test.check('cand: next attempt is round 3', test.val($q$select public.start_attempt()->>'round'$q$), '3');
+reset role;
+
+-- round 3 finished; with retakes on she redoes the newest round
+update public.attempts set finished_at = now() where round = 3;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: all done + retakes off blocked', test.try('select public.start_attempt()'), 'blocked');
+reset role;
+update public.settings set allow_retakes = true;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: all done + retakes on redoes newest round', test.val($q$select public.start_attempt()->>'round'$q$), '3');
+reset role;
+
+-- a turned-off round is skipped
+update public.attempts set finished_at = now() where finished_at is null;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select public.add_question_round(array['R4 a', 'R4 b']) as r4 \gset
+select test.check('g1: turns off a question', test.try($q$select public.update_question((select id from public.questions where text = 'R4 a'), 'R4 a', false)$q$), 'ok');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select public.start_attempt() as s4 \gset
+select test.check('cand: turned-off question left out', (:'s4'::json)->>'total', '1');
+select test.check('cand: only R4 b served', test.val($q$select public.next_question('$q$ || ((:'s4'::json)->>'attempt_id') || $q$')->>'text'$q$), 'R4 b');
+reset role;
+
+\echo
+select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;
+select 'TOTAL: ' || count(*) filter (where pass) || ' passed, ' || count(*) filter (where not pass) || ' failed' from test.results;

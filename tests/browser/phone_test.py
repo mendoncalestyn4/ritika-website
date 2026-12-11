@@ -1,0 +1,468 @@
+"""TEST ONLY: clicks through the whole site in a real browser engine
+(WebKit, the engine Safari uses) at an iPhone-sized screen (390 x 844),
+using the fake Supabase, and saves screenshots.
+
+Run (needs Xvfb, python3-gi, gir1.2-webkit2-4.1, python3-gi-cairo):
+  python3 tests/browser/serve.py 8801 mock &  python3 tests/browser/serve.py 8802 plain &
+  GDK_SCALE=2 xvfb-run -a python3 tests/browser/phone_test.py OUTPUT_DIR
+"""
+import gi, json, os, sys, time
+gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1")
+from gi.repository import Gtk, WebKit2, GLib
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "shots"
+os.makedirs(OUT, exist_ok=True)
+MOCK, PLAIN = "http://127.0.0.1:8801/", "http://127.0.0.1:8802/"
+W, H = 390, 844
+
+ctx = WebKit2.WebContext.new_ephemeral()
+view = WebKit2.WebView.new_with_context(ctx)
+s = view.get_settings()
+s.set_property("enable-developer-extras", True)
+s.set_user_agent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1")
+dialogs = []
+def on_dialog(v, d):
+    dialogs.append(d.get_message())
+    if d.get_dialog_type() == WebKit2.ScriptDialogType.CONFIRM:
+        d.confirm_set_confirmed(True)
+    elif d.get_dialog_type() == WebKit2.ScriptDialogType.BEFORE_UNLOAD_CONFIRM:
+        dialogs.append("leave-page warning")
+        d.confirm_set_confirmed(True)
+    return True
+view.connect("script-dialog", on_dialog)
+view.connect("permission-request", lambda v, r: (r.allow(), True)[1])
+win = Gtk.OffscreenWindow(); win.set_default_size(W, H); win.add(view); win.show_all()
+
+results = []
+def pump(sec):
+    end = time.time() + sec
+    while time.time() < end:
+        Gtk.main_iteration_do(False)
+        time.sleep(0.01)
+
+def js(code):
+    box = {}
+    def done(v, res):
+        try:
+            val = v.evaluate_javascript_finish(res)
+            box["v"] = val.to_json(0) if val is not None else "null"
+        except Exception as e:
+            box["v"] = json.dumps({"__error": str(e)})
+    view.evaluate_javascript("(() => {" + code + "})()", -1, None, None, None, done)
+    t = time.time()
+    while "v" not in box and time.time() - t < 10:
+        Gtk.main_iteration_do(False); time.sleep(0.005)
+    try:
+        return json.loads(box.get("v", "null") or "null")
+    except Exception:
+        return box.get("v")
+
+def go(url, wait=1.5):
+    view.load_uri(url); pump(wait)
+
+def screen():
+    return js("const s=[...document.querySelectorAll('main > section')].find(x=>!x.classList.contains('hidden')); return s ? s.id : null")
+
+def check(name, cond, detail=""):
+    if not cond and not detail:
+        detail = "screen=" + str(screen())
+    results.append((bool(cond), name, detail))
+    print(("PASS " if cond else "FAIL ") + name + (" (" + str(detail) + ")" if detail and not cond else ""), flush=True)
+
+def wait_for(code, timeout=30):
+    t = time.time()
+    while time.time() - t < timeout:
+        if js("return !!(" + code + ")"):
+            return True
+        pump(0.2)
+    return False
+
+def shot(name, full=True):
+    box = {}
+    def done(v, res):
+        box["s"] = v.get_snapshot_finish(res)
+    view.get_snapshot(WebKit2.SnapshotRegion.FULL_DOCUMENT if full else WebKit2.SnapshotRegion.VISIBLE,
+                      WebKit2.SnapshotOptions.NONE, None, done)
+    t = time.time()
+    while "s" not in box and time.time() - t < 10:
+        Gtk.main_iteration_do(False); time.sleep(0.005)
+    path = os.path.join(OUT, name + ".png")
+    box["s"].write_to_png(path)
+
+def click(sel):
+    return js(f"const e=document.querySelector({json.dumps(sel)}); if(!e) return false; e.click(); return true")
+
+def fill(sel, val):
+    js(f"const e=document.querySelector({json.dumps(sel)}); e.value={json.dumps(val)}; e.dispatchEvent(new Event('input'));")
+
+def ensure_fake_camera():
+    # This test browser sometimes keeps its own (cameraless, never-answering)
+    # camera on a page; reload until the test's fake camera is in place.
+    for _ in range(5):
+        if js("return String(navigator.mediaDevices && navigator.mediaDevices.getUserMedia).includes('fakeStream')"):
+            return True
+        view.reload(); pump(2)
+        wait_for("document.querySelector('main > section:not(.hidden)') && !document.getElementById('screen-loading').classList.contains('hidden') === false", 10)
+    return False
+
+def errors():
+    return js("return window.__errors || []") or []
+
+def no_overflow():
+    return js("return document.documentElement.scrollWidth <= window.innerWidth + 1")
+
+
+def visible(sec_id):
+    return f"!document.getElementById('{sec_id}').classList.contains('hidden')"
+
+def txt(sel):
+    return js(f"const e=document.querySelector({json.dumps(sel)}); return e ? e.textContent : ''") or ""
+
+def set_hidden(hidden):
+    state = "hidden" if hidden else "visible"
+    js(f"Object.defineProperty(document,'visibilityState',{{configurable:true,get:()=>'{state}'}}); Object.defineProperty(document,'hidden',{{configurable:true,get:()=>{'true' if hidden else 'false'}}}); document.dispatchEvent(new Event('visibilitychange'));")
+
+def login(email):
+    click("#btn-signout")
+    wait_for("document.getElementById('email') && " + visible("screen-login"), 10)
+    pump(0.5)
+    fill("#email", email); fill("#password", "pass1234"); click("#btn-login")
+    if not wait_for("!location.pathname.endsWith('index.html') && location.pathname !== '/'", 10):
+        print("  login stuck:", view.get_uri(), txt("#login-error"), txt("#login-notice"), screen(), flush=True)
+
+def answer_and_next(expect_sent=True, record=1.0):
+    """Record, then on the break screen tick and tap Next."""
+    click("#btn-start-now"); pump(record); click("#btn-done")
+    ok = wait_for(visible("screen-review"), 8)
+    if expect_sent:
+        wait_for("/sent ✅/.test(document.getElementById('rv-status').textContent)", 15)
+    js("const b=document.getElementById('rv-ready'); b.checked=true; b.dispatchEvent(new Event('change'));")
+    click("#btn-rv-next")
+    return ok
+
+def dbget():
+    return js("return window.__mock.db()")
+
+# ---------------------------------------------------------------
+# 1. Not set up yet (placeholders in config.js)
+go(PLAIN + "index.html")
+check("plain site: shows 'Almost ready' when config.js is not filled in", screen() == "screen-setup", screen())
+shot("01-not-set-up")
+go(PLAIN + "assessment.html")
+check("plain site: assessment page sends you back to the start", "index.html" in view.get_uri(), view.get_uri())
+
+# ---------------------------------------------------------------
+# 2. Login
+go(MOCK + "index.html")
+js("window.__mock.reset()"); go(MOCK + "index.html")
+js("window.__mock.set(d => { d.settings.allow_retakes = false; })")
+check("login page shows", screen() == "screen-login", screen())
+check("login page fits the phone width", no_overflow())
+shot("02-login")
+fill("#email", "ritika@test.com"); fill("#password", "wrong")
+click("#btn-login"); pump(1)
+check("wrong password shows a message", txt("#login-error") == "Wrong email or password.")
+fill("#email", "norole@test.com"); fill("#password", "pass1234"); click("#btn-login"); pump(1.5)
+check("account without a role is refused", "role yet" in txt("#login-notice"))
+fill("#email", "ritika@test.com"); fill("#password", "pass1234"); click("#btn-login")
+check("candidate goes to the assessment page", wait_for("location.pathname.endsWith('assessment.html') && " + visible("screen-welcome"), 10), view.get_uri())
+go(MOCK + "assessment.html", 2)  # fresh load: this test browser keeps its real (cameraless) camera after a redirect
+wait_for(visible("screen-welcome"), 10)
+check("welcome uses her name", "Ritika" in txt("#welcome-title"))
+check("welcome says round 1 is ready with 2 questions", txt("#round-note") == "Your assessment is ready: 2 questions", txt("#round-note"))
+check("welcome explains no pause / no re-record and the break", "no re-recording" in txt("#screen-welcome") and "break" in txt("#screen-welcome"))
+check("welcome fits the width", no_overflow())
+shot("03-candidate-welcome")
+go(MOCK + "grader.html", 2)
+check("candidate can't open the grader page", view.get_uri().endswith("assessment.html"), view.get_uri())
+go(MOCK + "assessment.html", 2)
+wait_for(visible("screen-welcome"), 10)
+click(".sizes .a4"); pump(0.3)
+check("extra large text works and still fits", js("return getComputedStyle(document.documentElement).fontSize") == "24px" and no_overflow())
+click(".sizes .a2"); pump(0.3)
+
+# ---------------------------------------------------------------
+# 3. Practice
+ensure_fake_camera()
+click("#btn-start")
+check("practice question shows", wait_for(visible("screen-question"), 5))
+pump(1.2)
+check("reading countdown shows minutes:seconds and runs", txt("#prep-count") in ("0:04", "0:03"), txt("#prep-count"))
+check("question visible while reading", js("return !document.getElementById('q-text').classList.contains('hidden')"))
+shot("04-practice-reading", full=False)
+click("#btn-start-now"); pump(2.2)
+check("recording started (REC badge + timer)", js("return !document.getElementById('rec-badge').classList.contains('hidden')"))
+check("question disappears once recording starts", js("return document.getElementById('q-text').classList.contains('hidden') && !document.getElementById('q-hidden-note').classList.contains('hidden')"))
+check("no pause or re-record button while recording", js("return [...document.querySelectorAll('#rec-controls button')].map(b=>b.id).join()") == "btn-done")
+shot("05-practice-recording", full=False)
+click("#btn-done")
+check("practice finished screen", wait_for(visible("screen-practice-done"), 5))
+shot("06-practice-finished")
+
+# ---------------------------------------------------------------
+# 4. Round 1. Q1: she leaves the site for ~2 s while reading. Q2: weak connection.
+js("window.__mock.set(d => { d.uploadMs = 2500; })")
+click("#btn-real")
+check("question 1 of 2 shows", wait_for("document.getElementById('q-tag').textContent === 'Question 1 of 2' && " + visible("screen-question"), 8))
+check("question text came from the server", "customer service" in txt("#q-text"))
+shot("07-question-1-reading", full=False)
+set_hidden(True); pump(2.0); set_hidden(False); pump(0.5)
+click("#btn-start-now"); pump(2.0)
+check("question hidden during the real answer", js("return document.getElementById('q-text').classList.contains('hidden')"))
+shot("08-question-1-recording", full=False)
+click("#btn-done")
+check("break screen shows after the answer", wait_for(visible("screen-review"), 6))
+check("break screen plays back her answer", (js("return document.getElementById('rv-video').getAttribute('src')") or "").startswith("blob:"))
+check("Next is locked until she ticks", js("return document.getElementById('btn-rv-next').disabled"))
+check("video sends in the background while she watches", wait_for("parseFloat(document.getElementById('rv-fill').style.width) > 0 && /Sent \\d+%/.test(document.getElementById('rv-status').textContent)", 5), txt("#rv-status"))
+shot("09-break-screen-sending")
+check("break screen says when it's sent", wait_for("/sent ✅/.test(document.getElementById('rv-status').textContent)", 15), txt("#rv-status"))
+pump(2)
+check("she can stay on the break as long as she likes", js("return " + visible("screen-review")))
+js("const b=document.getElementById('rv-ready'); b.checked=true; b.dispatchEvent(new Event('change'));")
+check("ticking unlocks Next", not js("return document.getElementById('btn-rv-next').disabled"))
+shot("10-break-screen-ready")
+click("#btn-rv-next")
+check("question 2 of 2 shows after she taps Next", wait_for("document.getElementById('q-tag').textContent === 'Question 2 of 2' && " + visible("screen-question"), 8))
+js("window.__mock.set(d => { d.failUploads = 99; d.uploadMs = 400; })")
+click("#btn-start-now"); pump(1.2); click("#btn-done")
+wait_for(visible("screen-review"), 6)
+check("last question: button says Finish", txt("#btn-rv-next") == "Finish")
+check("weak connection: it retries on its own during the break", wait_for("/Trying again/.test(document.getElementById('rv-status').textContent)", 10))
+check("break screen says it didn't send yet", wait_for("/didn't send yet/.test(document.getElementById('rv-status').textContent)", 40), txt("#rv-status"))
+shot("11-break-screen-not-sent")
+js("const b=document.getElementById('rv-ready'); b.checked=true; b.dispatchEvent(new Event('change'));"); click("#btn-rv-next")
+check("after Finish it offers choices for the unsent video", wait_for(visible("screen-upload-failed"), 10))
+check("save-to-phone link is ready", (js("return document.getElementById('btn-up-save').getAttribute('href')") or "").startswith("blob:"))
+shot("12-upload-failed-choices")
+js("window.__mock.set(d => { d.failUploads = 0; })")
+click("#btn-up-retry")
+check("'Try sending again' works and the round finishes", wait_for(visible("screen-finished"), 15))
+check("finished title names the round", txt("#finish-title").startswith("Round 1 done"), txt("#finish-title"))
+check("no 'missing video' warning when all arrived", js("return document.getElementById('finish-warn').classList.contains('hidden')"))
+check("she's offered her answers and feedback", js("return !document.getElementById('btn-finish-past').classList.contains('hidden')"))
+shot("13-round-done")
+db = dbget()
+att = db["attempts"][-1]
+ans = sorted([a for a in db["answers"] if a["attempt_id"] == att["id"]], key=lambda a: a["number"])
+check("attempt is round 1 and finished", att["round"] == 1 and bool(att["finished_at"]))
+check("both answers saved with their videos", all(a["submitted_at"] and a["video_path"] for a in ans))
+check("videos saved in her own folder", all(a["video_path"].startswith(att["candidate_id"] + "/" + att["id"] + "/") for a in ans))
+check("leaving the site was recorded on answer 1", ans[0]["away_count"] == 1 and 1.5 <= ans[0]["away_seconds"] <= 4, (ans[0]["away_count"], ans[0]["away_seconds"]))
+check("nothing recorded on answer 2", ans[1]["away_count"] == 0)
+click("#btn-finish-home")
+check("back to start: says every round is done", wait_for(visible("screen-welcome"), 5) and "every round" in txt("#round-note"), txt("#round-note"))
+check("no start button when there's nothing new", js("return document.getElementById('btn-real').classList.contains('hidden')"))
+shot("14-welcome-nothing-new")
+cand_errors = errors()
+
+# ---------------------------------------------------------------
+# 5. Grader reviews round 1 and adds round 2
+login("lestyn@test.com")
+check("grader goes to the grader page", wait_for("location.pathname.endsWith('grader.html') && " + visible("screen-list"), 10), view.get_uri())
+check("attempt shows its round and how many to review", "Round 1" in txt("#attempt-list") and "2 to review" in txt("#attempt-list"), txt("#attempt-list"))
+check("list flags that she left the site", "Left the site on 1 answer" in txt("#attempt-list"))
+check("grader page fits the phone width", no_overflow())
+shot("15-grader-list")
+go(MOCK + "assessment.html", 2)
+check("grader can't open the candidate page", view.get_uri().endswith("grader.html"), view.get_uri())
+wait_for(visible("screen-list"), 5)
+js("document.querySelectorAll('.attempt-row')[0].click()")
+check("attempt opens", wait_for(visible("screen-attempt"), 5))
+t = txt("#answer-list")
+check("away note on answer 1: once, about 2 seconds", "Left the site once" in t and "seconds away in total" in t, t[:400])
+check("each answer has a video player", js("return document.querySelectorAll('#answer-list video').length") == 2)
+check("question, time taken and time limit shown", all(k in t for k in ["customer service", "Time taken", "Time limit"]))
+check("grade box has comment and 'how to improve'", js("return document.querySelectorAll('.grade-box textarea').length") == 4)
+shot("16-grader-attempt-away-note")
+js("""const b=document.querySelector('.grade-box'); const s=b.querySelector('select'); s.value='8'; s.dispatchEvent(new Event('change'));
+const t=b.querySelectorAll('textarea'); t[0].value='Clear and calm. Good eye contact.'; t[0].dispatchEvent(new Event('input'));
+t[1].value='Give one specific example with a result.'; t[1].dispatchEvent(new Event('input')); b.querySelector('.btn').click();""")
+check("score, comment and tip save", wait_for("document.querySelector('.saved-msg').textContent.includes('Saved')", 5))
+shot("17-grader-scored")
+db = dbget()
+check("grade stored with the improvement tip", any(g["score"] == 8 and g.get("improvement", "").startswith("Give one") for g in db["grades"]))
+
+# Questions page
+click("#tab-questions")
+check("questions page opens", wait_for(visible("screen-questions"), 5))
+check("it offers round 2 with 8 boxes", txt("#new-round-title") == "Add round 2" and js("return document.querySelectorAll('.new-q').length") == 8, txt("#new-round-title"))
+check("default timing is 2:20 reading, 1:20 answer", js("return document.getElementById('new-prep').selectedOptions[0].text + '/' + document.getElementById('new-answer').selectedOptions[0].text") == "2:20/1:20")
+check("round 1 shows as done", "Done" in txt("#round-list"))
+shot("18-questions-page")
+LONG = "Describe, step by step, how you would handle a medical emergency at 35,000 feet when the passenger does not speak English, the nearest airport is two hours away, and other passengers are getting anxious. " * 4
+EVIL = "<img src=x onerror=alert('hacked')> Why this airline?"
+qs = ["How do you stay calm with a rude passenger?", "", "What does teamwork mean on a long-haul flight?", LONG, EVIL,
+      "Tell us about a mistake you made and what you learned.", "How would you welcome a nervous first-time flyer?", "Why should we pick you?"]
+js("const t=document.querySelectorAll('.new-q');" + "".join(f"t[{i}].value={json.dumps(q)}; t[{i}].dispatchEvent(new Event('input'));" for i, q in enumerate(qs)))
+go(MOCK + "grader.html#questions", 2); wait_for(visible("screen-questions"), 5)
+check("typed questions survive a page reload (draft kept)", js("return document.querySelectorAll('.new-q')[0].value") == qs[0])
+js("const s=document.getElementById('new-prep'); s.value='10'; s.dispatchEvent(new Event('change'));")
+js("const s=document.getElementById('new-answer'); s.value='30'; s.dispatchEvent(new Event('change'));")
+shot("19-questions-typed")
+click("#btn-add-round")
+check("saving asks first", wait_for("document.getElementById('new-round-title').textContent === 'Add round 3'", 8) and any("Save round 2 with 7 questions" in d for d in dialogs), dialogs[-1:] )
+check("boxes are cleared after saving", js("return [...document.querySelectorAll('.new-q')].every(t => !t.value)"))
+check("round 2 listed with 7 questions, not started", "Round 2" in txt("#round-list") and "Not started yet" in txt("#round-list") and "7 questions" in txt("#round-list"))
+check("odd text shown as text, not run", EVIL in txt("#round-list") and not any("hacked" in d and "Save" not in d for d in dialogs))
+check("long question fits the width", no_overflow())
+shot("20-round-2-saved")
+db = dbget()
+r2 = sorted([q for q in db["questions"] if q.get("round") == 2], key=lambda q: q["position"])
+check("round 2 stored in order with chosen timing", [q["text"] for q in r2] == [q.strip() for q in qs if q.strip()] and all(q["prep_seconds"] == 10 and q["answer_seconds"] == 30 for q in r2))
+# Edit question 1 of round 2 and turn off the 'why should we pick you' one
+js("""const card=[...document.querySelectorAll('.round-card')].find(c=>c.textContent.includes('Round 2'));
+card.querySelector('.q-item .link-small').click();""")
+pump(0.3)
+js("""const card=[...document.querySelectorAll('.round-card')].find(c=>c.textContent.includes('Round 2'));
+const ta=card.querySelector('.q-item textarea'); ta.value='How do you stay calm with a rude or angry passenger?'; card.querySelector('.q-item .btn').click();""")
+pump(1)
+js("""const card=[...document.querySelectorAll('.round-card')].find(c=>c.textContent.includes('Round 2'));
+const it=[...card.querySelectorAll('.q-item')].find(i=>i.textContent.includes('Why should we pick you'));
+[...it.querySelectorAll('button')].find(b=>b.textContent==='Turn off').click();""")
+pump(1)
+check("edit and turn off work", "rude or angry" in txt("#round-list") and "Off: she won't get this one" in txt("#round-list"))
+shot("21-question-edited-and-off")
+grader_errors = errors()
+
+# ---------------------------------------------------------------
+# 6. She logs back in: sees feedback, then does round 2
+login("ritika@test.com")
+wait_for(visible("screen-welcome"), 10)
+go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
+check("welcome says round 2 is ready with 6 questions", txt("#round-note") == "Round 2 is ready: 6 questions", txt("#round-note"))
+shot("22-welcome-round-2-ready")
+click("#btn-past")
+check("her answers show", wait_for(visible("screen-past"), 5))
+p = txt("#past-list")
+check("she sees score, comment and how to improve", all(k in p for k in ["8 / 10", "Clear and calm", "How to improve", "Give one specific example"]), p[:300])
+check("unreviewed answer says so", "Not reviewed yet." in p)
+check("feedback page fits the width", no_overflow())
+shot("23-her-feedback")
+click("#btn-past-back"); wait_for(visible("screen-welcome"), 5)
+ensure_fake_camera()
+js("window.__mock.set(d => { d.uploadMs = 300; })")
+click("#btn-real")
+check("round 2 question 1 of 6 shows the edited wording", wait_for("document.getElementById('q-tag').textContent === 'Question 1 of 6'", 8) and "rude or angry" in txt("#q-text"), txt("#q-tag"))
+js("window.__mock.set(d => { d.failUploads = 99; d.uploadMs = 200; })")
+click("#btn-start-now"); pump(1); click("#btn-done")
+wait_for(visible("screen-review"), 6)
+wait_for("/didn't send yet/.test(document.getElementById('rv-status').textContent)", 40)
+js("const b=document.getElementById('rv-ready'); b.checked=true; b.dispatchEvent(new Event('change'));"); click("#btn-rv-next")
+wait_for(visible("screen-upload-failed"), 10)
+click("#btn-up-skip")
+check("'Carry on without sending' moves to question 2", wait_for("document.getElementById('q-tag').textContent === 'Question 2 of 6' && " + visible("screen-question"), 10))
+js("window.__mock.set(d => { d.failUploads = 0; })")
+# She switches app during question 2 and the page gets reloaded before she comes back.
+set_hidden(True); pump(1.5)
+go(MOCK + "assessment.html", 2.5)
+check("leaving mid-assessment shows a 'leave page?' warning", "leave-page warning" in dialogs)
+wait_for(visible("screen-welcome"), 10)
+check("after a reload: 'Round 2: 1 of 6 questions done' and carry on", txt("#round-note") == "Round 2: 1 of 6 questions done" and js("return !document.getElementById('btn-skip-practice').classList.contains('hidden')"), txt("#round-note"))
+shot("24-welcome-resume")
+ensure_fake_camera()
+click("#btn-skip-practice")
+check("she gets question 2 again", wait_for("document.getElementById('q-tag').textContent === 'Question 2 of 6' && " + visible("screen-question"), 8))
+answer_and_next()
+check("question 3 shows", wait_for("document.getElementById('q-tag').textContent === 'Question 3 of 6'", 8))
+check("question text is long text and the page still fits", "medical emergency" in txt("#q-text") and no_overflow())
+shot("25-long-question", full=False)
+answer_and_next()
+check("odd text shown as plain text to her", wait_for("document.getElementById('q-tag').textContent === 'Question 4 of 6'", 8) and EVIL in txt("#q-text"))
+answer_and_next()
+for n in (5, 6):
+    wait_for(f"document.getElementById('q-tag').textContent === 'Question {n} of 6'", 8)
+    answer_and_next(record=0.5)
+check("round 2 finishes", wait_for(visible("screen-finished"), 15))
+check("finished says Round 2 and warns 1 video didn't send", txt("#finish-title").startswith("Round 2 done") and "1 video didn't send" in txt("#finish-warn"), txt("#finish-warn"))
+shot("26-round-2-done-missing-video")
+db = dbget()
+a2 = [a for a in db["attempts"] if a["round"] == 2][0]
+ans2 = sorted([a for a in db["answers"] if a["attempt_id"] == a2["id"]], key=lambda a: a["number"])
+check("6 answers saved in order, turned-off question left out", len(ans2) == 6 and not any("pick you" in a["question_text"] for a in ans2))
+check("time away kept across the reload (question 2)", ans2[1]["away_count"] >= 1 and ans2[1]["away_seconds"] >= 1, (ans2[1]["away_count"], ans2[1]["away_seconds"]))
+check("reload counted on question 2", ans2[1]["times_shown"] == 2)
+check("no alert ever ran from question text", not any("hacked" in d and "Save round" not in d for d in dialogs))
+cand_errors += errors()
+
+# ---------------------------------------------------------------
+# 7. Second grader sees the first grader's score and tip
+login("aunty@test.com")
+wait_for(visible("screen-list"), 10)
+check("second grader sees both rounds", js("return document.querySelectorAll('.attempt-row').length") == 2)
+js("[...document.querySelectorAll('.attempt-row')].find(r=>r.textContent.includes('Round 1')).click()")
+wait_for(visible("screen-attempt"), 5)
+t = txt("#answer-list")
+check("second grader sees Lestyn's score and tip", "Lestyn: 8 / 10" in t and "Give one specific example" in t)
+shot("27-second-grader")
+js("history.back()"); pump(1.5)
+js("[...document.querySelectorAll('.attempt-row')].find(r=>r.textContent.includes('Round 2')).click()")
+wait_for(visible("screen-attempt"), 5)
+t = txt("#answer-list")
+check("round 2 review: missing video and reload explained", "didn't upload" in t and "shown 2 times" in t)
+check("round 2 review: away note on question 2", "Left the site" in t)
+shot("28-grader-round-2", full=True)
+grader_errors += errors()
+
+# ---------------------------------------------------------------
+# 8. Owner switches: no break screen, question stays visible
+js("window.__mock.set(d => { d.settings.breather_after_each = false; d.settings.hide_question_while_answering = false; d.settings.allow_retakes = true; })")
+login("ritika@test.com")
+wait_for(visible("screen-welcome"), 10)
+go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
+check("all done + retakes on: offers to redo the latest round", "redo the latest round" in txt("#resume-note"))
+ensure_fake_camera()
+click("#btn-real")
+wait_for("document.getElementById('q-tag').textContent === 'Question 1 of 6'", 8)
+click("#btn-start-now"); pump(1)
+check("switch off: question stays visible while recording", js("return !document.getElementById('q-text').classList.contains('hidden')"))
+click("#btn-done")
+check("switch off: no break screen, goes straight to sending and on", wait_for("document.getElementById('q-tag').textContent === 'Question 2 of 6'", 10) and not js("return " + visible("screen-review")))
+cand_errors += errors()
+
+# ---------------------------------------------------------------
+# 9. Lots of data: 40 rounds of 8 questions, 40 attempts, 320 graded answers
+js("""window.__mock.set(d => {
+  const cand = d.profiles.find(p => p.role === 'candidate').id, g = d.profiles.find(p => p.display_name === 'Lestyn').id;
+  let qid = 1000;
+  for (let r = 10; r < 50; r++) {
+    const a = { id: 'stress-a-' + r, candidate_id: cand, round: r, started_at: new Date(Date.now() - (60 - r) * 86400000).toISOString(), finished_at: new Date().toISOString() };
+    d.attempts.push(a);
+    for (let i = 1; i <= 8; i++) {
+      const q = { id: ++qid, round: r, position: i, text: 'Stress round ' + r + ' question ' + i, prep_seconds: 140, answer_seconds: 80, is_practice: false, active: true };
+      d.questions.push(q);
+      const ans = { id: 'stress-x-' + qid, attempt_id: a.id, question_id: q.id, number: i, question_text: q.text, prep_seconds: 140, answer_seconds: 80,
+        shown_at: a.started_at, times_shown: 1, submitted_at: a.started_at, seconds_taken: 61.5, timed_out: false, video_path: null, video_type: null,
+        upload_failed: true, video_deleted_at: null, away_count: i % 3 === 0 ? 1 : 0, away_seconds: i % 3 === 0 ? 12 : 0 };
+      d.answers.push(ans);
+      d.grades.push({ answer_id: ans.id, grader_id: g, score: i, comment: 'Stress comment ' + i, improvement: 'Stress tip ' + i });
+    }
+  }
+});""")
+login("lestyn@test.com")
+t0 = time.time()
+check("grader list loads with 40+ attempts", wait_for("document.querySelectorAll('.attempt-row').length >= 42", 15), js("return document.querySelectorAll('.attempt-row').length"))
+print(f"      (list shown in {time.time() - t0:.1f} s)", flush=True)
+check("big list still fits the width", no_overflow())
+t0 = time.time()
+click("#tab-questions")
+check("questions page loads with 40+ rounds", wait_for(visible("screen-questions") + " && document.querySelectorAll('.round-card').length >= 42", 15), js("return document.querySelectorAll('.round-card').length"))
+print(f"      (questions page shown in {time.time() - t0:.1f} s)", flush=True)
+check("next round number is right after 40+ rounds", txt("#new-round-title") == "Add round 50", txt("#new-round-title"))
+grader_errors += errors()
+login("ritika@test.com")
+wait_for(visible("screen-welcome"), 10)
+go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
+t0 = time.time()
+click("#btn-past")
+check("her feedback page loads with 320+ answers", wait_for(visible("screen-past") + " && document.querySelectorAll('.feedback').length >= 320", 20), js("return document.querySelectorAll('.feedback').length"))
+print(f"      (feedback page shown in {time.time() - t0:.1f} s)", flush=True)
+check("big feedback page fits the width", no_overflow())
+cand_errors += errors()
+
+all_errors = cand_errors + grader_errors
+check("no script errors on any page", not all_errors, all_errors)
+
+passed = sum(1 for r in results if r[0]); failed = len(results) - passed
+print(f"\nTOTAL: {passed} passed, {failed} failed")
+sys.exit(1 if failed else 0)

@@ -1,0 +1,404 @@
+/* Grader page: list of attempts → each answer with its video (short-lived
+   link), the question, time taken, time limit, and a score + comment. */
+(function () {
+  "use strict";
+  const { el, fmtTime, fmtDate, cfg } = App;
+  const $ = id => document.getElementById(id);
+  App.setupTextSizes();
+
+  const SCREENS = ["loading", "problem", "list", "attempt", "questions"];
+  function show(name) {
+    SCREENS.forEach(s => $("screen-" + s).classList.toggle("hidden", s !== name));
+    if (name === "questions" || name === "list" || name === "attempt") {
+      $("tab-questions").classList.toggle("active", name === "questions");
+      $("tab-answers").classList.toggle("active", name !== "questions");
+    }
+  }
+
+  let me = null;
+  let settings = { score_max: 10 };
+  let names = {};          // user id → display name
+  let currentAttempt = null;
+
+  $("btn-signout").addEventListener("click", () => App.signOut());
+
+  function problem(err, retry) {
+    $("problem-text").textContent = App.friendlyError(err);
+    $("btn-problem-retry").onclick = retry;
+    show("problem");
+  }
+
+  async function q(fn) {
+    const { data, error } = await fn();
+    if (error) throw error;
+    return data;
+  }
+
+  /* ---------- list ---------- */
+  async function loadList() {
+    show("loading");
+    try {
+      const [attempts, answers, grades] = await Promise.all([
+        q(() => App.sb().from("attempts").select("id, candidate_id, round, started_at, finished_at").order("started_at", { ascending: false })),
+        q(() => App.sb().from("answers").select("id, attempt_id, submitted_at, away_count")),
+        q(() => App.sb().from("grades").select("answer_id, grader_id"))
+      ]);
+      const box = $("attempt-list");
+      box.replaceChildren();
+      if (!attempts.length) {
+        box.appendChild(el("p", { class: "notice", text: "No attempts yet. They'll appear here as soon as the candidate starts the real assessment." }));
+      }
+      attempts.forEach(a => {
+        const mine = answers.filter(x => x.attempt_id === a.id);
+        const sent = mine.filter(x => x.submitted_at).length;
+        const awayOn = mine.filter(x => x.away_count > 0).length;
+        const gradedByMe = mine.filter(x => grades.some(g => g.answer_id === x.id && g.grader_id === me.session.user.id)).length;
+        box.appendChild(el("button", { class: "attempt-row", onclick: () => openAttempt(a.id) },
+          el("div", { class: "who", text: `${names[a.candidate_id] || "Candidate"}${a.round ? " · Round " + a.round : ""}` }),
+          el("div", { class: "meta" },
+            el("span", { text: fmtDate(a.started_at) }),
+            el("span", { class: a.finished_at ? "tag ok" : "tag warn", text: a.finished_at ? "Finished" : "Not finished" }),
+            el("span", null, "Answers: ", el("b", { text: String(sent) })),
+            sent - gradedByMe > 0 ? el("span", { class: "tag new", text: `${sent - gradedByMe} to review` }) : null,
+            el("span", null, "Graded by you: ", el("b", { text: `${gradedByMe} of ${sent}` })),
+            awayOn ? el("span", { class: "tag warn", text: `Left the site on ${awayOn} answer${awayOn > 1 ? "s" : ""}` }) : null)));
+      });
+      show("list");
+    } catch (e) {
+      problem(e, loadList);
+    }
+  }
+
+  /* ---------- one attempt ---------- */
+  async function openAttempt(id) {
+    currentAttempt = id;
+    if (location.hash !== "#" + id) history.pushState(null, "", "#" + id);
+    show("loading");
+    try {
+      const attempt = await q(() => App.sb().from("attempts").select("*").eq("id", id).maybeSingle());
+      if (!attempt) { await loadList(); return; }
+      const answers = await q(() => App.sb().from("answers").select("*").eq("attempt_id", id).order("number"));
+      const grades = answers.length
+        ? await q(() => App.sb().from("grades").select("*").in("answer_id", answers.map(a => a.id)))
+        : [];
+      const urls = await signVideos(answers);
+
+      $("attempt-title").textContent = `${names[attempt.candidate_id] || "Candidate"}${attempt.round ? " · Round " + attempt.round : ""} · ${fmtDate(attempt.started_at)}`;
+      $("attempt-meta").replaceChildren(
+        el("span", { class: attempt.finished_at ? "tag ok" : "tag warn", text: attempt.finished_at ? `Finished ${fmtDate(attempt.finished_at)}` : "Not finished yet" }),
+        el("span", null, "Answers: ", el("b", { text: String(answers.filter(a => a.submitted_at).length) })));
+      $("link-note").textContent = `Video links stop working after ${Math.round((cfg.SIGNED_URL_SECONDS || 900) / 60)} minutes. Tap "Reload videos" if one won't play.`;
+      const hasVideos = answers.some(a => a.video_path);
+      $("btn-delete-videos").classList.toggle("hidden", !(cfg.GRADERS_CAN_DELETE_VIDEOS && hasVideos));
+
+      const list = $("answer-list");
+      list.replaceChildren();
+      if (!answers.length) list.appendChild(el("div", { class: "card" }, el("p", { class: "muted", text: "No answers in this attempt yet." })));
+      answers.forEach(a => list.appendChild(answerCard(a, grades.filter(g => g.answer_id === a.id), urls[a.video_path])));
+      show("attempt");
+      window.scrollTo(0, 0);
+    } catch (e) {
+      problem(e, () => openAttempt(id));
+    }
+  }
+
+  async function signVideos(answers) {
+    const paths = answers.filter(a => a.video_path).map(a => a.video_path);
+    const urls = {};
+    if (!paths.length) return urls;
+    const signed = await q(() => App.sb().storage.from("answers").createSignedUrls(paths, cfg.SIGNED_URL_SECONDS || 900));
+    (signed || []).forEach(s => { if (s.signedUrl && !s.error) urls[s.path] = s.signedUrl; });
+    return urls;
+  }
+
+  function answerCard(a, grades, videoUrl) {
+    const card = el("div", { class: "card" },
+      el("span", { class: "tag", text: `Question ${a.number}` }),
+      el("div", { class: "question", text: a.question_text }));
+
+    if (!a.submitted_at) {
+      card.appendChild(el("div", { class: "novideo", text: "Not answered yet (the question was opened but no answer was sent)." }));
+    } else if (videoUrl) {
+      card.appendChild(el("video", { class: "player", controls: true, playsinline: true, preload: "metadata", src: videoUrl }));
+    } else if (a.video_deleted_at) {
+      card.appendChild(el("div", { class: "novideo", text: `Video deleted on ${fmtDate(a.video_deleted_at)}.` }));
+    } else if (a.upload_failed) {
+      card.appendChild(el("div", { class: "novideo", text: "This video didn't upload (weak connection). She may have saved it on her phone." }));
+    } else {
+      card.appendChild(el("div", { class: "novideo", text: "Video not available." }));
+    }
+
+    if (a.away_count > 0) card.appendChild(awayNote(a));
+
+    if (a.submitted_at) {
+      const serverSecs = (new Date(a.submitted_at) - new Date(a.shown_at)) / 1000;
+      card.appendChild(el("div", { class: "meta" },
+        el("span", null, "Time taken: ", el("b", { text: fmtTime(a.seconds_taken) })),
+        el("span", null, "Time limit: ", el("b", { text: fmtTime(a.answer_seconds) })),
+        el("span", { text: a.timed_out ? "⏱ Ran out of time" : "✅ Finished early" }),
+        el("span", { title: "From when the question appeared (including reading time and sending the video) to when the answer was saved, by the server's clock" },
+          "Question open → saved: ", el("b", { text: fmtTime(serverSecs) })),
+        a.times_shown > 1 ? el("span", { class: "tag warn", text: `Page reloaded: question shown ${a.times_shown} times` }) : null));
+      card.appendChild(gradeBox(a, grades));
+    }
+    return card;
+  }
+
+  /* She switched app, minimised the site or locked the phone while this
+     question was open (reading time or recording). Measured by her phone. */
+  function awayNote(a) {
+    const secs = Math.round(Number(a.away_seconds) || 0);
+    const long = secs < 60 ? `${secs} second${secs === 1 ? "" : "s"}`
+      : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+    const times = a.away_count === 1 ? "once" : `${a.away_count} times`;
+    return el("div", { class: "away-note", title: "Counted from when the question appeared until she stopped recording. Measured by her phone." },
+      "⚠️ Left the site ", el("b", { text: times }), " while this question was open, ",
+      el("b", { text: long }), " away in total.");
+  }
+
+  function gradeBox(a, grades) {
+    const myId = me.session.user.id;
+    const mine = grades.find(g => g.grader_id === myId) || {};
+    const others = grades.filter(g => g.grader_id !== myId);
+    const max = settings.score_max || 10;
+
+    const select = el("select", { "aria-label": "Score" }, el("option", { value: "", text: "–" }));
+    for (let i = 0; i <= max; i++) select.appendChild(el("option", { value: String(i), text: String(i) }));
+    select.value = mine.score === null || mine.score === undefined ? "" : String(mine.score);
+    const comment = el("textarea", { "aria-label": "Comment", placeholder: "What went well, what didn't (optional)" });
+    comment.value = mine.comment || "";
+    const improve = el("textarea", { "aria-label": "How to improve", placeholder: "One or two things to work on (optional)" });
+    improve.value = mine.improvement || "";
+    const saved = el("span", { class: "saved-msg" });
+    const btn = el("button", { class: "btn small-btn", text: "Save" });
+
+    const markDirty = () => { saved.textContent = ""; };
+    select.addEventListener("change", markDirty);
+    comment.addEventListener("input", markDirty);
+    improve.addEventListener("input", markDirty);
+
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      saved.textContent = "Saving…";
+      try {
+        await q(() => App.sb().from("grades").upsert({
+          answer_id: a.id,
+          grader_id: myId,
+          score: select.value === "" ? null : Number(select.value),
+          comment: comment.value.trim(),
+          improvement: improve.value.trim(),
+          updated_at: new Date().toISOString()
+        }, { onConflict: "answer_id,grader_id" }));
+        saved.textContent = "Saved ✓";
+      } catch (e) {
+        saved.textContent = "";
+        alert("Couldn't save: " + App.friendlyError(e));
+      }
+      btn.disabled = false;
+    });
+
+    return el("div", { class: "grade-box" },
+      el("div", { class: "grade-row" },
+        el("div", null, el("label", { text: `Your score (out of ${max})` }), select)),
+      el("label", { text: "Comment" }),
+      comment,
+      el("label", { text: "How to improve" }),
+      improve,
+      settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, comment and tips when she logs in." }) : null,
+      el("div", null, btn, saved),
+      others.map(g => el("div", { class: "other-grade" },
+        el("b", { text: `${names[g.grader_id] || "Other grader"}: ${g.score ?? "–"} / ${max}` }),
+        g.comment ? el("div", { text: g.comment }) : null,
+        g.improvement ? el("div", null, el("i", { text: "To improve: " }), g.improvement) : null)));
+  }
+
+  async function deleteVideos() {
+    if (!currentAttempt) return;
+    if (!confirm("Delete all videos in this attempt? This can't be undone. The questions, times, scores and comments stay.")) return;
+    show("loading");
+    try {
+      const answers = await q(() => App.sb().from("answers").select("id, video_path").eq("attempt_id", currentAttempt).not("video_path", "is", null));
+      const paths = answers.map(a => a.video_path);
+      if (paths.length) {
+        await q(() => App.sb().storage.from("answers").remove(paths));
+        await q(() => App.sb().from("answers").update({ video_path: null, video_deleted_at: new Date().toISOString() })
+          .in("id", answers.map(a => a.id)).select("id"));
+      }
+      await openAttempt(currentAttempt);
+    } catch (e) {
+      problem(e, () => openAttempt(currentAttempt));
+    }
+  }
+
+  $("btn-back").addEventListener("click", () => { history.pushState(null, "", location.pathname); currentAttempt = null; loadList(); });
+  $("btn-refresh").addEventListener("click", loadList);
+  $("btn-reload-videos").addEventListener("click", () => openAttempt(currentAttempt));
+  $("btn-delete-videos").addEventListener("click", deleteVideos);
+  window.addEventListener("popstate", () => {
+    const id = location.hash.slice(1);
+    if (id === "questions") loadQuestions();
+    else if (id) openAttempt(id); else { currentAttempt = null; loadList(); }
+  });
+
+  /* ---------- questions ---------- */
+  const DRAFT_KEY = "question_round_draft_v1";
+  const BOXES = 8;
+  function timeOptions(select, from, to, step, value) {
+    select.replaceChildren();
+    for (let t = from; t <= to; t += step) select.appendChild(el("option", { value: String(t), text: fmtTime(t) }));
+    select.value = String(value);
+  }
+  function buildNewRoundForm() {
+    const box = $("new-qs");
+    if (box.childElementCount) return;
+    let draft = {};
+    try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}"); } catch (e) {}
+    for (let i = 0; i < BOXES; i++) {
+      const ta = el("textarea", { class: "new-q", maxlength: "2000", "aria-label": `Question ${i + 1}`, placeholder: `Question ${i + 1}` });
+      ta.value = (draft.texts && draft.texts[i]) || "";
+      ta.addEventListener("input", saveDraft);
+      box.appendChild(el("div", { class: "q-input" }, el("span", { class: "num", text: String(i + 1) }), ta));
+    }
+    timeOptions($("new-prep"), 0, 300, 10, draft.prep ?? 140);
+    timeOptions($("new-answer"), 30, 300, 10, draft.answer ?? 80);
+    $("new-prep").addEventListener("change", saveDraft);
+    $("new-answer").addEventListener("change", saveDraft);
+  }
+  function saveDraft() {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        texts: [...document.querySelectorAll(".new-q")].map(t => t.value),
+        prep: Number($("new-prep").value), answer: Number($("new-answer").value) }));
+    } catch (e) {}
+  }
+
+  async function loadQuestions() {
+    if (location.hash !== "#questions") history.pushState(null, "", "#questions");
+    currentAttempt = null;
+    show("loading");
+    try {
+      const [qs, attempts] = await Promise.all([
+        q(() => App.sb().from("questions").select("*").order("position")),
+        q(() => App.sb().from("attempts").select("id, round, started_at, finished_at"))
+      ]);
+      buildNewRoundForm();
+      const rounds = [...new Set(qs.filter(x => !x.is_practice).map(x => x.round))].sort((a, b) => b - a);
+      const next = (rounds[0] || 0) + 1;
+      $("new-round-title").textContent = `Add round ${next}`;
+      $("btn-add-round").textContent = `Save round ${next}`;
+      $("btn-add-round").dataset.round = String(next);
+
+      const list = $("round-list");
+      list.replaceChildren();
+      rounds.forEach(r => {
+        const inRound = qs.filter(x => !x.is_practice && x.round === r).sort((a, b) => a.position - b.position || a.id - b.id);
+        const att = attempts.filter(a => a.round === r);
+        const done = att.filter(a => a.finished_at).sort((a, b) => (a.finished_at < b.finished_at ? 1 : -1))[0];
+        const status = done ? el("span", { class: "tag ok", text: `Done ${fmtDate(done.finished_at)}` })
+          : att.length ? el("span", { class: "tag warn", text: "In progress" })
+          : el("span", { class: "tag", text: "Not started yet" });
+        const on = inRound.filter(x => x.active).length;
+        list.appendChild(el("div", { class: "card round-card" },
+          el("div", { class: "round-head" }, el("h2", { text: `Round ${r}` }), status),
+          el("p", { class: "muted small", text: `${on} question${on === 1 ? "" : "s"} · ${fmtTime(inRound[0].prep_seconds)} reading · ${fmtTime(inRound[0].answer_seconds)} answer` }),
+          inRound.map((x, i) => questionItem(x, i + 1))));
+      });
+      const practice = qs.filter(x => x.is_practice);
+      if (practice.length) {
+        list.appendChild(el("div", { class: "card" },
+          el("div", { class: "round-head" }, el("h2", { text: "Practice question" }), el("span", { class: "tag practice", text: "Not marked" })),
+          el("p", { class: "muted small", text: "She can try this as often as she likes. It's never sent to you." }),
+          practice.map((x, i) => questionItem(x, i + 1))));
+      }
+      show("questions");
+    } catch (e) {
+      problem(e, loadQuestions);
+    }
+  }
+
+  function questionItem(x, n) {
+    const item = el("div", { class: "q-item" + (x.active ? "" : " off") });
+    const view = () => {
+      item.replaceChildren(
+        el("div", { class: "q-text" }, el("b", { text: `${n}. ` }), x.text),
+        el("div", { class: "q-actions" },
+          el("button", { class: "link-small", text: "Edit", onclick: edit }),
+          el("button", { class: "link-small", text: x.active ? "Turn off" : "Turn on", onclick: toggle }),
+          x.active ? null : el("span", { class: "muted small", text: "Off: she won't get this one" })));
+    };
+    const edit = () => {
+      const ta = el("textarea", { maxlength: "2000", "aria-label": "Question text" });
+      ta.value = x.text;
+      const msg = el("span", { class: "muted small" });
+      item.replaceChildren(ta, el("div", { class: "q-actions" },
+        el("button", { class: "btn small-btn", text: "Save", onclick: async e => {
+          e.target.disabled = true;
+          msg.textContent = "Saving…";
+          try {
+            await q(() => App.sb().rpc("update_question", { p_id: x.id, p_text: ta.value, p_active: x.active }));
+            x.text = ta.value.trim();
+            view();
+          } catch (err) { msg.textContent = App.friendlyError(err); e.target.disabled = false; }
+        } }),
+        el("button", { class: "link-small", text: "Cancel", onclick: view }), msg));
+      ta.focus();
+    };
+    const toggle = async e => {
+      e.target.disabled = true;
+      try {
+        await q(() => App.sb().rpc("update_question", { p_id: x.id, p_text: x.text, p_active: !x.active }));
+        x.active = !x.active;
+        item.classList.toggle("off", !x.active);
+        view();
+      } catch (err) { alert("Couldn't change it: " + App.friendlyError(err)); e.target.disabled = false; }
+    };
+    view();
+    return item;
+  }
+
+  $("btn-add-round").addEventListener("click", async () => {
+    const btn = $("btn-add-round"), errBox = $("add-round-error");
+    errBox.classList.add("hidden");
+    const texts = [...document.querySelectorAll(".new-q")].map(t => t.value.trim()).filter(Boolean);
+    if (!texts.length) { errBox.textContent = "Type at least one question."; errBox.classList.remove("hidden"); return; }
+    const r = btn.dataset.round;
+    if (!confirm(`Save round ${r} with ${texts.length} question${texts.length === 1 ? "" : "s"}? She'll get ${texts.length === 1 ? "it" : "them"} after the rounds before it.`)) return;
+    btn.disabled = true;
+    try {
+      await q(() => App.sb().rpc("add_question_round", {
+        p_texts: texts, p_prep_seconds: Number($("new-prep").value), p_answer_seconds: Number($("new-answer").value) }));
+      document.querySelectorAll(".new-q").forEach(t => { t.value = ""; });
+      saveDraft();
+      await loadQuestions();
+      window.scrollTo(0, 0);
+    } catch (e) {
+      errBox.textContent = "Couldn't save: " + App.friendlyError(e);
+      errBox.classList.remove("hidden");
+    }
+    btn.disabled = false;
+  });
+
+  $("tab-questions").addEventListener("click", loadQuestions);
+  $("tab-answers").addEventListener("click", () => { history.pushState(null, "", location.pathname); currentAttempt = null; loadList(); });
+
+  async function init() {
+    me = await App.requireRole("grader");
+    if (!me) return;
+    $("hello").textContent = me.name ? `Hi ${me.name}: answers to grade` : "Answers to grade";
+    try {
+      const [s, profiles] = await Promise.all([
+        q(() => App.sb().from("settings").select("*").eq("id", 1).maybeSingle()),
+        q(() => App.sb().from("profiles").select("id, display_name"))
+      ]);
+      if (s) settings = s;
+      profiles.forEach(p => { names[p.id] = p.display_name; });
+    } catch (e) {
+      problem(e, init);
+      return;
+    }
+    const id = location.hash.slice(1);
+    if (id === "questions") loadQuestions();
+    else if (/^[0-9a-f-]{36}$/i.test(id)) openAttempt(id); else loadList();
+  }
+  init();
+})();

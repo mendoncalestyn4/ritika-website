@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'self'; object-src 'none'">
+<title>Cabin Crew Assessment – Grading</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <div class="brand">✈ Cabin Crew <span>Grading</span></div>
+  <div class="right">
+    <div class="sizes" role="group" aria-label="Text size">
+      <button class="a1" data-size="small"  aria-label="Small text">A</button>
+      <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+      <button class="a3" data-size="large"  aria-label="Large text">A</button>
+      <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+    </div>
+    <button class="link-btn" id="btn-signout">Log out</button>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <button class="tab active" id="tab-answers">Answers</button>
+  <button class="tab" id="tab-questions">Questions</button>
+</nav>
+
+<main class="wide">
+  <section id="screen-loading" class="card center">
+    <div class="spinner" aria-hidden="true"></div>
+    <p class="muted">Loading…</p>
+  </section>
+
+  <section id="screen-problem" class="card hidden">
+    <h2>Something went wrong</h2>
+    <div class="error" id="problem-text"></div>
+    <button class="btn" id="btn-problem-retry">Try again</button>
+  </section>
+
+  <!-- LIST OF ATTEMPTS -->
+  <section id="screen-list" class="hidden">
+    <div class="card">
+      <h1 id="hello">Answers to grade</h1>
+      <p class="muted">Tap an attempt to watch the answers and give scores.</p>
+      <div id="attempt-list"></div>
+      <button class="btn outline small-btn" id="btn-refresh">Refresh</button>
+    </div>
+  </section>
+
+  <!-- QUESTIONS -->
+  <section id="screen-questions" class="hidden">
+    <div class="card">
+      <h1>Questions</h1>
+      <p class="muted">Questions come in rounds. Each time she starts, she gets the next round she hasn't done, in order. She never sees a question before it comes up.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="new-round-title">Add round 1</h2>
+      <p class="muted small">Type up to 8 questions. Empty boxes are skipped.</p>
+      <div id="new-qs"></div>
+      <div class="grade-row timing-row">
+        <div><label for="new-prep">Reading time</label><select id="new-prep"></select></div>
+        <div><label for="new-answer">Answer time</label><select id="new-answer"></select></div>
+      </div>
+      <p class="muted small">The question disappears when recording starts.</p>
+      <button class="btn gold" id="btn-add-round">Save this round</button>
+      <div class="error hidden" id="add-round-error"></div>
+    </div>
+
+    <div id="round-list"></div>
+  </section>
+
+  <!-- ONE ATTEMPT -->
+  <section id="screen-attempt" class="hidden">
+    <div class="card">
+      <button class="btn outline small-btn" id="btn-back">← All attempts</button>
+      <h1 id="attempt-title" class="attempt-title"></h1>
+      <div class="meta" id="attempt-meta"></div>
+      <div class="toolbar">
+        <button class="btn outline small-btn" id="btn-reload-videos">Reload videos</button>
+        <button class="btn red small-btn hidden" id="btn-delete-videos">Delete this attempt's videos</button>
+      </div>
+      <p class="muted small" id="link-note"></p>
+    </div>
+    <div id="answer-list"></div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="vendor/supabase-2.120.0.js"></script>
+<script src="js/app.js"></script>
+<script src="js/grader.js"></script>
+</body>
+</html>
