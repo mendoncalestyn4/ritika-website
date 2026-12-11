@@ -109,6 +109,27 @@ alter table public.grades add column if not exists improvement text not null def
 alter table public.answers add column if not exists away_count   int          not null default 0;
 alter table public.answers add column if not exists away_seconds numeric(7,1) not null default 0;
 
+-- Added later: multiple-choice questions. A question is either 'video'
+-- (she talks to the camera) or 'mcq' (she taps one of 2 to 6 options).
+-- The right option lives only in questions, which she can't read. Her
+-- answer row gets the right option copied in only once she has answered.
+alter table public.questions add column if not exists kind text not null default 'video';
+alter table public.questions add column if not exists options text[];
+alter table public.questions add column if not exists correct_option int;
+alter table public.answers   add column if not exists kind text not null default 'video';
+alter table public.answers   add column if not exists options text[];
+alter table public.answers   add column if not exists chosen_option int;
+alter table public.answers   add column if not exists correct_option int;
+alter table public.answers   add column if not exists is_correct boolean;
+do $$ begin
+  alter table public.questions add constraint questions_kind_ok check (kind in ('video', 'mcq'));
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter table public.questions add constraint questions_mcq_ok check (
+    kind = 'video' or (options is not null and array_length(options, 1) between 2 and 6
+                       and correct_option between 0 and array_length(options, 1) - 1));
+exception when duplicate_object then null; end $$;
+
 create index if not exists attempts_candidate_idx on public.attempts (candidate_id);
 create index if not exists answers_attempt_idx    on public.answers (attempt_id);
 
@@ -296,6 +317,11 @@ begin
     'round', r,
     'questions', (select count(*) from public.questions q
                    where q.active and not q.is_practice and q.round = r),
+    -- video questions still to do in that round (0 means no camera needed)
+    'videos', (select count(*) from public.questions q
+                where q.active and not q.is_practice and q.round = r and q.kind = 'video'
+                  and not exists (select 1 from public.answers x
+                                   where x.attempt_id = a.id and x.question_id = q.id and x.submitted_at is not null)),
     'answered', (select count(*) from public.answers x
                   where x.attempt_id = a.id and x.submitted_at is not null),
     'any_questions', exists (select 1 from public.questions q where q.active and not q.is_practice),
@@ -346,6 +372,11 @@ begin
     'answered', (select count(*) from public.answers x
                   where x.attempt_id = a.id and x.submitted_at is not null),
     'round', a.round,
+    'videos', (select count(*) from public.questions q
+                where q.active and not q.is_practice and q.kind = 'video'
+                  and q.round is not distinct from a.round
+                  and not exists (select 1 from public.answers x
+                                   where x.attempt_id = a.id and x.question_id = q.id and x.submitted_at is not null)),
     'total', (select count(*) from public.answers x where x.attempt_id = a.id and x.question_id is not null)
            + (select count(*) from public.questions q
                where q.active and not q.is_practice and q.round is not distinct from a.round
@@ -396,8 +427,9 @@ begin
     end if;
     select count(*) + 1 into n from public.answers where attempt_id = p_attempt;
     insert into public.answers (attempt_id, question_id, number, question_text,
-                                prep_seconds, answer_seconds)
-    values (p_attempt, q.id, n, q.text, q.prep_seconds, q.answer_seconds)
+                                prep_seconds, answer_seconds, kind, options)
+    values (p_attempt, q.id, n, q.text, q.prep_seconds, q.answer_seconds,
+            q.kind, case when q.kind = 'mcq' then q.options end)
     returning * into ans;
   end if;
 
@@ -411,7 +443,8 @@ begin
   return json_build_object(
     'answer_id', ans.id, 'number', ans.number, 'total', total,
     'text', ans.question_text, 'prep_seconds', ans.prep_seconds,
-    'answer_seconds', ans.answer_seconds, 'times_shown', ans.times_shown);
+    'answer_seconds', ans.answer_seconds, 'times_shown', ans.times_shown,
+    'kind', ans.kind, 'options', ans.options);  -- never the right option
 end $$;
 
 -- Record an answer after its video has uploaded (or after she chose to
@@ -437,6 +470,9 @@ begin
   end if;
   if a.finished_at is not null then
     raise exception 'This attempt is already finished.' using errcode = 'P0001';
+  end if;
+  if ans.kind = 'mcq' then
+    raise exception 'This is a multiple-choice question.' using errcode = '22023';
   end if;
 
   if p_video_path is not null then
@@ -560,6 +596,176 @@ begin
 end $$;
 
 
+
+-- Save a multiple-choice answer. p_choice is the option she tapped
+-- (0 = first), or null if time ran out first. Marked on the server.
+create or replace function public.submit_mcq(
+  p_answer uuid, p_choice int, p_seconds numeric, p_timed_out boolean)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  ans public.answers;
+  a   public.attempts;
+  q   public.questions;
+begin
+  select x.* into ans from public.answers x where x.id = p_answer for update;
+  if not found then raise exception 'Not allowed' using errcode = '42501'; end if;
+  select * into a from public.attempts where id = ans.attempt_id;
+  if a.candidate_id is distinct from auth.uid() or not public.is_candidate() then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  if ans.submitted_at is not null then
+    return;  -- already saved: her first answer stands
+  end if;
+  if a.finished_at is not null then
+    raise exception 'This attempt is already finished.' using errcode = 'P0001';
+  end if;
+  if ans.kind <> 'mcq' then
+    raise exception 'This is not a multiple-choice question.' using errcode = '22023';
+  end if;
+  if p_choice is not null and (p_choice < 0 or p_choice >= coalesce(array_length(ans.options, 1), 0)) then
+    raise exception 'That option doesn''t exist.' using errcode = '22023';
+  end if;
+  select * into q from public.questions where id = ans.question_id;
+  update public.answers set
+    submitted_at   = now(),
+    seconds_taken  = greatest(0, least(coalesce(p_seconds, 0), answer_seconds)),
+    timed_out      = coalesce(p_timed_out, false) or p_choice is null,
+    chosen_option  = p_choice,
+    correct_option = q.correct_option,
+    is_correct     = (p_choice is not null and p_choice = q.correct_option),
+    upload_failed  = false
+  where id = ans.id;
+end $$;
+
+-- Check one multiple-choice question's options (used when adding/editing).
+create or replace function public.check_mcq(p_options text[], p_correct int)
+returns text[] language plpgsql immutable set search_path = ''
+as $$
+declare
+  o text;
+  out text[] := '{}';
+begin
+  foreach o in array coalesce(p_options, '{}') loop
+    o := btrim(coalesce(o, ''));
+    continue when o = '';
+    if length(o) > 300 then
+      raise exception 'An option is too long (300 characters at most).' using errcode = '22023';
+    end if;
+    out := out || o;
+  end loop;
+  if coalesce(array_length(out, 1), 0) not between 2 and 6 then
+    raise exception 'A multiple-choice question needs 2 to 6 options.' using errcode = '22023';
+  end if;
+  if p_correct is null or p_correct < 0 or p_correct >= array_length(out, 1) then
+    raise exception 'Pick which option is right.' using errcode = '22023';
+  end if;
+  return out;
+end $$;
+
+-- Graders add a round that can mix video and multiple-choice questions.
+-- p_items is a list like:
+--   [{"kind":"video","text":"..."},
+--    {"kind":"mcq","text":"...","options":["a","b","c"],"correct":1}]
+-- "correct" counts from 0 among the options that aren't empty.
+create or replace function public.add_round(
+  p_items jsonb, p_prep_seconds int default 140, p_answer_seconds int default 80,
+  p_mcq_seconds int default 60)
+returns int language plpgsql security definer set search_path = ''
+as $$
+declare
+  r int;
+  it jsonb;
+  t text;
+  k text;
+  opts text[];
+  corr int;
+  raw_opts text[];
+  raw_corr int;
+  i int;
+  n int := 0;
+begin
+  if not public.is_grader() then
+    raise exception 'Only graders can add questions.' using errcode = '42501';
+  end if;
+  if p_prep_seconds is null or p_prep_seconds not between 0 and 600
+     or p_answer_seconds is null or p_answer_seconds not between 5 and 1800
+     or p_mcq_seconds is null or p_mcq_seconds not between 5 and 1800 then
+    raise exception 'Reading time must be 0 to 600 seconds and answer times 5 to 1800 seconds.' using errcode = '22023';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'Type at least one question.' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_items) > 20 then
+    raise exception 'Add at most 20 questions at a time.' using errcode = '22023';
+  end if;
+  lock table public.questions in share row exclusive mode;  -- two graders adding at once get separate rounds
+  select coalesce(max(round), 0) + 1 into r from public.questions where not is_practice;
+  for it in select * from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(it) <> 'object' then continue; end if;
+    t := btrim(coalesce(it->>'text', ''));
+    continue when t = '';
+    if length(t) > 2000 then
+      raise exception 'A question is too long (2000 characters at most).' using errcode = '22023';
+    end if;
+    k := coalesce(it->>'kind', 'video');
+    if k not in ('video', 'mcq') then
+      raise exception 'Unknown question type.' using errcode = '22023';
+    end if;
+    n := n + 1;
+    if k = 'mcq' then
+      if jsonb_typeof(it->'options') <> 'array' then
+        raise exception 'Question % needs its options.', n using errcode = '22023';
+      end if;
+      select coalesce(array_agg(v), '{}') into raw_opts from jsonb_array_elements_text(it->'options') v;
+      raw_corr := case when jsonb_typeof(it->'correct') = 'number' then (it->>'correct')::int end;
+      -- "correct" points at the raw list (empty boxes included); move it past skipped boxes.
+      corr := null;
+      if raw_corr is not null and raw_corr between 0 and coalesce(array_length(raw_opts, 1), 0) - 1
+         and btrim(coalesce(raw_opts[raw_corr + 1], '')) <> '' then
+        corr := 0;
+        for i in 1 .. raw_corr loop
+          if btrim(coalesce(raw_opts[i], '')) <> '' then corr := corr + 1; end if;
+        end loop;
+      end if;
+      begin
+        opts := public.check_mcq(raw_opts, corr);
+      exception when sqlstate '22023' then
+        raise exception 'Question %: %', n, sqlerrm using errcode = '22023';
+      end;
+      insert into public.questions (round, position, text, prep_seconds, answer_seconds, is_practice, active, kind, options, correct_option)
+      values (r, n, t, 0, p_mcq_seconds, false, true, 'mcq', opts, corr);
+    else
+      insert into public.questions (round, position, text, prep_seconds, answer_seconds, is_practice, active, kind)
+      values (r, n, t, p_prep_seconds, p_answer_seconds, false, true, 'video');
+    end if;
+  end loop;
+  if n = 0 then
+    raise exception 'Type at least one question.' using errcode = '22023';
+  end if;
+  return r;
+end $$;
+
+-- Graders change a multiple-choice question's options or right answer.
+-- Answers already given keep what she saw and how it was marked.
+create or replace function public.update_mcq(p_id bigint, p_options text[], p_correct int)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare opts text[];
+begin
+  if not public.is_grader() then
+    raise exception 'Only graders can change questions.' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.questions where id = p_id and kind = 'mcq') then
+    raise exception 'Question not found.' using errcode = 'P0002';
+  end if;
+  opts := public.check_mcq(p_options, p_correct);
+  if array_length(opts, 1) <> coalesce(array_length(p_options, 1), 0) then
+    raise exception 'Leave no option empty.' using errcode = '22023';
+  end if;
+  update public.questions set options = opts, correct_option = p_correct where id = p_id;
+end $$;
+
 -- ---------------------------------------------------------------------
 -- 5. Owner-only helper: give an account its role.
 --    Only works from this SQL Editor, never from the website.
@@ -593,6 +799,8 @@ revoke all on function public.my_role(), public.is_grader(), public.is_candidate
   public.submit_answer(uuid, numeric, boolean, text, text), public.finish_attempt(uuid),
   public.note_away(uuid, int, numeric), public.add_question_round(text[], int, int),
   public.update_question(bigint, text, boolean), public.pending_round(uuid), public.my_status(),
+  public.submit_mcq(uuid, int, numeric, boolean), public.check_mcq(text[], int),
+  public.add_round(jsonb, int, int, int), public.update_mcq(bigint, text[], int),
   public.assign_role(text, text, text)
   from public, anon, authenticated;
 
@@ -601,9 +809,11 @@ grant execute on function public.my_role(), public.is_grader(), public.is_candid
   public.practice_question(), public.start_attempt(), public.next_question(uuid),
   public.submit_answer(uuid, numeric, boolean, text, text), public.finish_attempt(uuid),
   public.note_away(uuid, int, numeric), public.add_question_round(text[], int, int),
-  public.update_question(bigint, text, boolean), public.my_status()
+  public.update_question(bigint, text, boolean), public.my_status(),
+  public.submit_mcq(uuid, int, numeric, boolean), public.add_round(jsonb, int, int, int),
+  public.update_mcq(bigint, text[], int)
   to authenticated;
--- assign_role and pending_round: no grant, so the website can't call them.
+-- assign_role, pending_round and check_mcq: no grant, so the website can't call them.
 
 
 -- ---------------------------------------------------------------------

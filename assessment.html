@@ -44,6 +44,7 @@
       <li>Tap <b>I'm done</b> when you finish, or recording stops when time runs out.</li>
       <li>After each answer you get a <b>break</b> to watch it back. Tick when you're ready for the next one.</li>
     </ol>
+    <p class="muted small">Some questions may be <b>multiple choice</b>. For those, tap one answer and then <b>Submit</b> before the time runs out. They don't use the camera.</p>
     <p class="muted small">When asked, tap <b>Allow</b> so the site can use your camera and microphone. Tap <b>Aa</b> at the top to change the text size.</p>
     <div id="resume-note" class="notice hidden"></div>
     <button class="btn gold" id="btn-start">Start practice</button>
@@ -98,6 +99,23 @@
       <div class="bar" id="bar"><div id="bar-fill"></div></div>
       <button class="btn red" id="btn-done">I'm done</button>
     </div>
+  </section>
+
+  <!-- MULTIPLE-CHOICE QUESTION -->
+  <section id="screen-mcq" class="card hidden">
+    <div class="q-top">
+      <span class="tag" id="mcq-tag">Question 1</span>
+      <span class="tag mcq">Multiple choice</span>
+    </div>
+    <div class="question" id="mcq-text"></div>
+    <p class="muted small">Pick one answer, then tap Submit. You can't change it afterwards.</p>
+    <div class="mcq-options" id="mcq-options" role="radiogroup" aria-labelledby="mcq-text"></div>
+    <div class="timer-row">
+      <span class="muted">Time left</span>
+      <span class="timer" id="mcq-timer">1:00</span>
+    </div>
+    <div class="bar" id="mcq-bar"><div id="mcq-fill"></div></div>
+    <button class="btn gold" id="btn-mcq-submit" disabled>Submit answer</button>
   </section>
 
   <!-- AFTER PRACTICE -->

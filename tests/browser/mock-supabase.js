@@ -137,6 +137,8 @@
       return { data: {
         unfinished: !!a, round: r,
         questions: activeQs().filter(q => q.round === r).length,
+        videos: r == null ? null : activeQs().filter(q => q.round === r && q.kind !== "mcq" &&
+          !db.answers.some(x => a && x.attempt_id === a.id && x.question_id === q.id && x.submitted_at)).length,
         answered: a ? db.answers.filter(x => x.attempt_id === a.id && x.submitted_at).length : 0,
         any_questions: activeQs().length > 0,
         rounds_done: new Set(db.attempts.filter(x => x.candidate_id === uid() && x.finished_at).map(x => x.round)).size,
@@ -157,7 +159,9 @@
         db.attempts.push(a); save();
       }
       const total = db.answers.filter(x => x.attempt_id === a.id).length + remaining(a.id).length;
-      return { data: { attempt_id: a.id, resumed, total, round: a.round, answered: 0 }, error: null };
+      const videos = remaining(a.id).filter(q => q.kind !== "mcq").length +
+        db.answers.filter(x => x.attempt_id === a.id && !x.submitted_at && x.kind !== "mcq").length;
+      return { data: { attempt_id: a.id, resumed, total, round: a.round, answered: 0, videos }, error: null };
     },
     add_question_round({ p_texts, p_prep_seconds, p_answer_seconds }) {
       if (role() !== "grader") return err("Only graders can add questions.", "42501");
@@ -196,21 +200,80 @@
           number: db.answers.filter(x => x.attempt_id === p_attempt).length + 1,
           question_text: q.text, prep_seconds: q.prep_seconds, answer_seconds: q.answer_seconds,
           shown_at: now(), times_shown: 1, submitted_at: null, seconds_taken: null, timed_out: null,
-          video_path: null, video_type: null, upload_failed: false, video_deleted_at: null, away_count: 0, away_seconds: 0 };
+          video_path: null, video_type: null, upload_failed: false, video_deleted_at: null, away_count: 0, away_seconds: 0,
+          kind: q.kind || "video", options: q.kind === "mcq" ? q.options.slice() : null,
+          chosen_option: null, correct_option: null, is_correct: null };
         db.answers.push(ans);
       }
       save();
       const total = db.answers.filter(x => x.attempt_id === p_attempt).length + remaining(p_attempt).length;
       return { data: { answer_id: ans.id, number: ans.number, total, text: ans.question_text,
-        prep_seconds: ans.prep_seconds, answer_seconds: ans.answer_seconds, times_shown: ans.times_shown }, error: null };
+        prep_seconds: ans.prep_seconds, answer_seconds: ans.answer_seconds, times_shown: ans.times_shown,
+        kind: ans.kind, options: ans.options }, error: null };
     },
     submit_answer(p) {
       const ans = db.answers.find(x => x.id === p.p_answer);
       if (!ans || !ownAttempt(ans.attempt_id) || role() !== "candidate") return err("Not allowed", "42501");
       if (ans.submitted_at) return { data: null, error: null };
+      if (ans.kind === "mcq") return err("This is a multiple-choice question.", "22023");
       if (p.p_video_path && !db.objects[p.p_video_path]) return err("The video has not been uploaded yet", "P0002");
       Object.assign(ans, { submitted_at: now(), seconds_taken: Math.min(p.p_seconds, ans.answer_seconds),
         timed_out: !!p.p_timed_out, video_path: p.p_video_path, video_type: p.p_video_type, upload_failed: !p.p_video_path });
+      save();
+      return { data: null, error: null };
+    },
+    submit_mcq(p) {
+      const ans = db.answers.find(x => x.id === p.p_answer);
+      if (!ans || !ownAttempt(ans.attempt_id) || role() !== "candidate") return err("Not allowed", "42501");
+      if (ans.submitted_at) return { data: null, error: null };
+      if (ans.kind !== "mcq") return err("This is not a multiple-choice question.", "22023");
+      const c = p.p_choice;
+      if (c !== null && c !== undefined && !(c >= 0 && c < ans.options.length)) return err("That option doesn't exist.", "22023");
+      const q = db.questions.find(x => x.id === ans.question_id);
+      const pick = c === undefined ? null : c;
+      Object.assign(ans, { submitted_at: now(), seconds_taken: Math.max(0, Math.min(p.p_seconds || 0, ans.answer_seconds)),
+        timed_out: !!p.p_timed_out || pick === null, chosen_option: pick, correct_option: q.correct_option,
+        is_correct: pick !== null && pick === q.correct_option, upload_failed: false });
+      save();
+      return { data: null, error: null };
+    },
+    add_round({ p_items, p_prep_seconds = 140, p_answer_seconds = 80, p_mcq_seconds = 60 }) {
+      if (role() !== "grader") return err("Only graders can add questions.", "42501");
+      if (!(p_prep_seconds >= 0 && p_prep_seconds <= 600 && p_answer_seconds >= 5 && p_answer_seconds <= 1800 && p_mcq_seconds >= 5 && p_mcq_seconds <= 1800))
+        return err("Reading time must be 0 to 600 seconds and answer times 5 to 1800 seconds.", "22023");
+      if (!Array.isArray(p_items)) return err("Type at least one question.", "22023");
+      if (p_items.length > 20) return err("Add at most 20 questions at a time.", "22023");
+      const out = [];
+      for (const it of p_items) {
+        const t = String((it && it.text) || "").trim();
+        if (!t) continue;
+        if (it.kind === "mcq") {
+          const raw = it.options || [], opts = [];
+          let right = null;
+          raw.forEach((o, i) => { const v = String(o || "").trim(); if (!v) return; if (i === it.correct) right = opts.length; opts.push(v); });
+          if (opts.length < 2 || opts.length > 6) return err(`Question ${out.length + 1}: A multiple-choice question needs 2 to 6 options.`, "22023");
+          if (right === null) return err(`Question ${out.length + 1}: Pick which option is right.`, "22023");
+          out.push({ text: t, kind: "mcq", options: opts, correct_option: right, prep_seconds: 0, answer_seconds: p_mcq_seconds });
+        } else {
+          out.push({ text: t, kind: "video", options: null, correct_option: null, prep_seconds: p_prep_seconds, answer_seconds: p_answer_seconds });
+        }
+      }
+      if (!out.length) return err("Type at least one question.", "22023");
+      const r = Math.max(0, ...db.questions.filter(q => !q.is_practice).map(q => q.round)) + 1;
+      let id = Math.max(0, ...db.questions.map(q => q.id));
+      out.forEach((x, i) => db.questions.push({ id: ++id, round: r, position: i + 1, is_practice: false, active: true, ...x }));
+      save();
+      return { data: r, error: null };
+    },
+    update_mcq({ p_id, p_options, p_correct }) {
+      if (role() !== "grader") return err("Only graders can change questions.", "42501");
+      const q = db.questions.find(x => x.id === Number(p_id) && x.kind === "mcq");
+      if (!q) return err("Question not found.", "P0002");
+      const opts = (p_options || []).map(o => String(o || "").trim());
+      if (opts.some(o => !o)) return err("Leave no option empty.", "22023");
+      if (opts.length < 2 || opts.length > 6) return err("A multiple-choice question needs 2 to 6 options.", "22023");
+      if (!(p_correct >= 0 && p_correct < opts.length)) return err("Pick which option is right.", "22023");
+      q.options = opts; q.correct_option = p_correct;
       save();
       return { data: null, error: null };
     },

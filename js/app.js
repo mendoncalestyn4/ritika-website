@@ -116,5 +116,24 @@
     return msg || "Something went wrong.";
   }
 
-  window.App = { cfg, configured, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError };
+  /* A marked multiple-choice answer: every option, with the one she
+     picked and the right one shown. who is "You" (her page) or "Her". */
+  function mcqResult(a, who) {
+    const opts = a.options || [];
+    const picked = a.chosen_option, right = a.correct_option;
+    const verdict = picked === null || picked === undefined
+      ? el("span", { class: "tag warn", text: "No answer: time ran out" })
+      : a.is_correct ? el("span", { class: "tag ok", text: "✅ Right" })
+      : el("span", { class: "tag bad", text: "❌ Wrong" });
+    return el("div", { class: "mcq-result" },
+      el("div", { class: "mcq-verdict" }, verdict),
+      el("ol", { class: "mcq-list" }, opts.map((o, i) => el("li", {
+        class: "mcq-row" + (i === right ? " right" : "") + (i === picked && i !== right ? " wrong" : "") },
+        el("span", { class: "letter", "aria-hidden": "true", text: "ABCDEF"[i] }),
+        el("span", { class: "opt-text", text: o }),
+        i === picked ? el("span", { class: "mark", text: `${who} picked` }) : null,
+        i === right ? el("span", { class: "mark ok", text: "Right answer" }) : null))));
+  }
+
+  window.App = { cfg, configured, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError, mcqResult };
 })();

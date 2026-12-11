@@ -96,6 +96,58 @@ sent=$(q -c "select count(*) from public.answers where submitted_at is not null"
 check "both graders scored all $sent sent answers" "$(q -c "select count(*) from public.grades")" "$((sent * 2))"
 echo "      ($((sent * 2)) grades saved in $(echo "$end - $start" | bc) s)"
 
+# 5. Multiple choice: graders add mixed rounds at once, she answers them,
+#    and the same multiple-choice answer is sent 20 times at once.
+q -c "update public.attempts set finished_at = now() where finished_at is null" >/dev/null
+before=$(q -c "select coalesce(max(round), 0) from public.questions where not is_practice")
+# Turn off the video rounds she hasn't reached, so she goes straight to the new ones.
+q -c "update public.questions set active = false where not is_practice" >/dev/null
+for w in 1 2 3 4; do
+  g=$G1; [ $((w % 2)) -eq 0 ] && g=$G2
+  { as "$g"; for i in $(seq 1 10); do
+      echo "select public.add_round('[{\"kind\":\"mcq\",\"text\":\"m$w r$i a\",\"options\":[\"A\",\"B\",\"C\",\"D\"],\"correct\":2},{\"kind\":\"video\",\"text\":\"m$w r$i b\"},{\"kind\":\"mcq\",\"text\":\"m$w r$i c\",\"options\":[\"Yes\",\"No\"],\"correct\":0}]'::jsonb);"
+    done; } | q >/dev/null &
+done
+wait
+check "40 mixed rounds added by 4 parallel sessions" "$(q -c "select count(distinct round) from public.questions where round > $before")" "40"
+check "each mixed round has 2 multiple-choice and 1 video" "$(q -c "select count(*) from (select round from public.questions where round > $before group by round having count(*) filter (where kind = 'mcq') <> 2 or count(*) filter (where kind = 'video') <> 1) x")" "0"
+start=$(date +%s.%N)
+{ as "$C"; cat <<'SQL'
+do $$
+declare s json; qn json; i int; pick int;
+begin
+  for i in 1..40 loop
+    s := public.start_attempt();
+    loop
+      qn := public.next_question((s->>'attempt_id')::uuid);
+      exit when qn is null;
+      if qn->>'kind' = 'mcq' then
+        if qn::jsonb ? 'correct_option' then raise exception 'right answer leaked'; end if;
+        pick := case when i % 3 = 0 then null else (i % json_array_length(qn->'options')) end;
+        perform public.submit_mcq((qn->>'answer_id')::uuid, pick, 20, pick is null);
+      else
+        perform public.submit_answer((qn->>'answer_id')::uuid, 30, false, null, null);
+      end if;
+    end loop;
+    perform public.finish_attempt((s->>'attempt_id')::uuid);
+  end loop;
+end $$;
+SQL
+} | q >/dev/null
+end=$(date +%s.%N)
+echo "      (40 mixed rounds answered in $(echo "$end - $start" | bc) s)"
+check "80 multiple-choice answers given" "$(q -c "select count(*) from public.answers where kind = 'mcq'")" "80"
+check "every multiple-choice answer was marked" "$(q -c "select count(*) from public.answers where kind = 'mcq' and (submitted_at is null or is_correct is null or correct_option is null)")" "0"
+check "marks match her pick" "$(q -c "select count(*) from public.answers where kind = 'mcq' and is_correct is distinct from (chosen_option is not null and chosen_option = correct_option)")" "0"
+check "right-answer count is what she picked" "$(q -c "select count(*) filter (where is_correct) from public.answers where kind = 'mcq'")" "$(q -c "select count(*) from public.answers a join public.questions qq on qq.id = a.question_id where a.kind = 'mcq' and a.chosen_option = qq.correct_option")"
+q -c "update public.attempts set finished_at = now() where finished_at is null" >/dev/null
+echo "$(as $G1) select public.add_round('[{\"kind\":\"mcq\",\"text\":\"race\",\"options\":[\"A\",\"B\",\"C\"],\"correct\":1}]'::jsonb);" | q >/dev/null
+attempt=$(echo "$(as $C) select public.start_attempt()->>'attempt_id';" | q | tail -1)
+mans=$(echo "$(as $C) select public.next_question('$attempt')->>'answer_id';" | q | tail -1)
+for i in $(seq 1 20); do echo "$(as $C) select public.submit_mcq('$mans', $((i % 3)), 5, false);" | q >/dev/null & done; wait
+check "20 parallel multiple-choice sends: one pick kept" "$(q -c "select count(*) from public.answers where id = '$mans' and submitted_at is not null and chosen_option is not null")" "1"
+check "...and it is marked to match that pick" "$(q -c "select is_correct = (chosen_option = 1) from public.answers where id = '$mans'")" "t"
+
 echo
 echo "TOTAL: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

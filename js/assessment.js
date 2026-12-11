@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   App.setupTextSizes();
 
-  const SCREENS = ["loading", "welcome", "error", "problem", "question", "practice-done",
+  const SCREENS = ["loading", "welcome", "error", "problem", "question", "mcq", "practice-done",
     "review", "uploading", "upload-failed", "finished", "message", "past"];
   function show(name) {
     SCREENS.forEach(s => $("screen-" + s).classList.toggle("hidden", s !== name));
@@ -369,6 +369,53 @@
     const ext = type === "video/mp4" ? "mp4" : "webm";
     return { type, ext, path: `${me.session.user.id}/${attemptId}/${q.answer_id}.${ext}` };
   }
+  /* ---------- one multiple-choice question: tap an answer, submit ---------- */
+  const LETTERS = "ABCDEF";
+  function runMcq(q, label) {
+    return new Promise(resolve => {
+      show("mcq");
+      $("mcq-tag").textContent = label;
+      $("mcq-text").textContent = q.text;
+      const box = $("mcq-options"), btn = $("btn-mcq-submit");
+      let choice = null;
+      const buttons = (q.options || []).map((opt, i) => el("button", {
+        class: "mcq-opt", type: "button", role: "radio", "aria-checked": "false",
+        onclick: () => {
+          choice = i;
+          buttons.forEach((b, j) => { b.classList.toggle("on", j === i); b.setAttribute("aria-checked", String(j === i)); });
+          btn.disabled = false;
+        } }, el("span", { class: "letter", "aria-hidden": "true", text: LETTERS[i] }), el("span", { class: "opt-text", text: opt })));
+      box.replaceChildren(...buttons);
+      btn.disabled = true;
+
+      const limit = Number(q.answer_seconds) || 60;
+      const startedAt = performance.now();
+      let done = false;
+      const finish = timedOut => {
+        if (done) return;
+        done = true;
+        clearInterval(tick);
+        btn.onclick = null;
+        buttons.forEach(b => { b.disabled = true; });
+        const taken = Math.min((performance.now() - startedAt) / 1000, limit);
+        resolve({ choice, taken, limit, timedOut });
+      };
+      const update = () => {
+        const left = limit - (performance.now() - startedAt) / 1000;
+        $("mcq-timer").textContent = fmtTime(left);
+        $("mcq-fill").style.width = Math.max(0, left / limit * 100) + "%";
+        const low = left <= 10;
+        $("mcq-timer").classList.toggle("low", low);
+        $("mcq-bar").classList.toggle("low", low);
+        if (left <= 0) finish(true);  // time's up: whatever she picked counts
+      };
+      clearInterval(tick);
+      update();
+      tick = setInterval(update, 250);
+      btn.onclick = () => { if (choice !== null) finish(false); };
+    });
+  }
+
   function submitArgs(q, result) {
     return { p_answer: q.answer_id, p_seconds: Math.round(result.taken * 10) / 10, p_timed_out: !!result.timedOut };
   }
@@ -460,6 +507,7 @@
 
   /* ---------- the flow ---------- */
   async function startPractice() {
+    $("btn-retry").onclick = startPractice;
     try { await getCamera(); }
     catch (err) { $("error-text").textContent = cameraErrorText(err); show("error"); return; }
     const r = await runQuestion(practice, "Practice question", true);
@@ -476,20 +524,40 @@
   }
 
   async function startReal() {
-    try { await getCamera(); }
-    catch (err) { $("error-text").textContent = cameraErrorText(err); show("error"); return; }
-    busy = true;
-    keepAwake(true);
+    // Ask for the camera first, unless what's left of this round is all multiple choice.
+    if (!(lastStatus && lastStatus.videos === 0)) {
+      try { await getCamera(); }
+      catch (err) {
+        $("error-text").textContent = cameraErrorText(err);
+        $("btn-retry").onclick = startReal;
+        show("error");
+        return;
+      }
+    }
     loading("Starting the assessment…");
     let missing = 0;
     try {
       const attempt = await call(rpc("start_attempt"), "Starting the assessment…");
+      busy = true;
+      keepAwake(true);
       $("finish-title").textContent = attempt.round ? `Round ${attempt.round} done! 🎉` : "All done! 🎉";
       for (;;) {
         loading("Getting the next question…");
         const q = await call(rpc("next_question", { p_attempt: attempt.attempt_id }), "Getting the next question…");
         if (!q) break;
         const label = `Question ${q.number} of ${q.total}`;
+        if (q.kind === "mcq") {
+          away.begin(q.answer_id);
+          const r = await runMcq(q, label);
+          await away.end();
+          loading("Saving your answer…");
+          await call(rpc("submit_mcq", { p_answer: q.answer_id, p_choice: r.choice,
+            p_seconds: Math.round(r.taken * 10) / 10, p_timed_out: !!r.timedOut }), "Saving your answer…");
+          continue;
+        }
+        if (!stream || !stream.active) {
+          try { await getCamera(); } catch (err) { throw new Error(cameraErrorText(err)); }
+        }
         away.begin(q.answer_id);
         const result = await runQuestion(q, label, false);
         await away.end();
@@ -529,7 +597,7 @@
     try {
       const attempts = await call(() => App.sb().from("attempts").select("id, round, started_at, finished_at").order("started_at", { ascending: false }));
       const answers = attempts.length ? await call(() => App.sb().from("answers")
-        .select("id, attempt_id, number, question_text, seconds_taken, answer_seconds, timed_out, video_path, upload_failed, submitted_at")
+        .select("id, attempt_id, number, question_text, seconds_taken, answer_seconds, timed_out, video_path, upload_failed, submitted_at, kind, options, chosen_option, correct_option, is_correct")
         .in("attempt_id", attempts.map(a => a.id)).order("number")) : [];
       let grades = [];
       if (settings.candidate_sees_grades && answers.length) {
@@ -548,7 +616,9 @@
           const box = el("div", { class: "result" },
             el("span", { class: "tag", text: `Question ${x.number}` }),
             el("div", { class: "question", text: x.question_text }));
-          if (settings.candidate_can_rewatch) {
+          if (x.kind === "mcq") {
+            box.appendChild(App.mcqResult(x, "You"));
+          } else if (settings.candidate_can_rewatch) {
             box.appendChild(urls[x.video_path]
               ? el("video", { class: "player", controls: true, playsinline: true, preload: "metadata", src: urls[x.video_path] })
               : el("div", { class: "novideo", text: x.upload_failed ? "This video didn't send." : "Video not available." }));
@@ -579,7 +649,7 @@
 
   /* ---------- buttons ---------- */
   $("btn-start").onclick = startPractice;
-  $("btn-retry").onclick = startPractice;
+  $("btn-retry").onclick = startPractice;  // changed to startReal if the camera fails there
   $("btn-practice-again").onclick = startPractice;
   $("btn-real").onclick = startReal;
   $("btn-skip-practice").onclick = startReal;
@@ -597,8 +667,10 @@
   /* ---------- start ---------- */
   /* What the welcome screen says: carry on, the next round is ready, or
      nothing new yet. */
+  let lastStatus = null;
   async function showStatus() {
     const st = await call(rpc("my_status"));
+    lastStatus = st;
     const note = $("round-note"), resume = $("resume-note");
     note.classList.add("hidden");
     resume.classList.add("hidden");

@@ -62,13 +62,14 @@
 
     <div class="card">
       <h2 id="new-round-title">Add round 1</h2>
-      <p class="muted small">Type up to 8 questions. Empty boxes are skipped.</p>
+      <p class="muted small">Type up to 8 questions. Empty boxes are skipped. Each one can be a video answer or multiple choice.</p>
       <div id="new-qs"></div>
       <div class="grade-row timing-row">
-        <div><label for="new-prep">Reading time</label><select id="new-prep"></select></div>
-        <div><label for="new-answer">Answer time</label><select id="new-answer"></select></div>
+        <div><label for="new-prep">Video: reading time</label><select id="new-prep"></select></div>
+        <div><label for="new-answer">Video: answer time</label><select id="new-answer"></select></div>
+        <div><label for="new-mcq">Multiple choice: time</label><select id="new-mcq"></select></div>
       </div>
-      <p class="muted small">The question disappears when recording starts.</p>
+      <p class="muted small">For video questions, the question disappears when recording starts. Multiple-choice questions are marked automatically.</p>
       <button class="btn gold" id="btn-add-round">Save this round</button>
       <div class="error hidden" id="add-round-error"></div>
     </div>

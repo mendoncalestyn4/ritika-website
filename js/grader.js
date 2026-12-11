@@ -90,7 +90,8 @@
       $("attempt-title").textContent = `${names[attempt.candidate_id] || "Candidate"}${attempt.round ? " · Round " + attempt.round : ""} · ${fmtDate(attempt.started_at)}`;
       $("attempt-meta").replaceChildren(
         el("span", { class: attempt.finished_at ? "tag ok" : "tag warn", text: attempt.finished_at ? `Finished ${fmtDate(attempt.finished_at)}` : "Not finished yet" }),
-        el("span", null, "Answers: ", el("b", { text: String(answers.filter(a => a.submitted_at).length) })));
+        el("span", null, "Answers: ", el("b", { text: String(answers.filter(a => a.submitted_at).length) })),
+        mcqScore(answers));
       $("link-note").textContent = `Video links stop working after ${Math.round((cfg.SIGNED_URL_SECONDS || 900) / 60)} minutes. Tap "Reload videos" if one won't play.`;
       const hasVideos = answers.some(a => a.video_path);
       $("btn-delete-videos").classList.toggle("hidden", !(cfg.GRADERS_CAN_DELETE_VIDEOS && hasVideos));
@@ -104,6 +105,12 @@
     } catch (e) {
       problem(e, () => openAttempt(id));
     }
+  }
+
+  function mcqScore(answers) {
+    const mc = answers.filter(a => a.kind === "mcq" && a.submitted_at);
+    if (!mc.length) return null;
+    return el("span", null, "Multiple choice right: ", el("b", { text: `${mc.filter(a => a.is_correct).length} of ${mc.length}` }));
   }
 
   async function signVideos(answers) {
@@ -120,8 +127,11 @@
       el("span", { class: "tag", text: `Question ${a.number}` }),
       el("div", { class: "question", text: a.question_text }));
 
+    if (a.kind === "mcq") card.firstChild.after(el("span", { class: "tag mcq", text: "Multiple choice" }));
     if (!a.submitted_at) {
       card.appendChild(el("div", { class: "novideo", text: "Not answered yet (the question was opened but no answer was sent)." }));
+    } else if (a.kind === "mcq") {
+      card.appendChild(App.mcqResult(a, "She"));
     } else if (videoUrl) {
       card.appendChild(el("video", { class: "player", controls: true, playsinline: true, preload: "metadata", src: videoUrl }));
     } else if (a.video_deleted_at) {
@@ -139,10 +149,11 @@
       card.appendChild(el("div", { class: "meta" },
         el("span", null, "Time taken: ", el("b", { text: fmtTime(a.seconds_taken) })),
         el("span", null, "Time limit: ", el("b", { text: fmtTime(a.answer_seconds) })),
-        el("span", { text: a.timed_out ? "⏱ Ran out of time" : "✅ Finished early" }),
+        el("span", { text: a.timed_out ? "⏱ Ran out of time" : a.kind === "mcq" ? "Answered in time" : "✅ Finished early" }),
         el("span", { title: "From when the question appeared (including reading time and sending the video) to when the answer was saved, by the server's clock" },
           "Question open → saved: ", el("b", { text: fmtTime(serverSecs) })),
         a.times_shown > 1 ? el("span", { class: "tag warn", text: `Page reloaded: question shown ${a.times_shown} times` }) : null));
+      if (a.kind === "mcq") card.appendChild(el("p", { class: "muted small", text: "Marked automatically. A score and comment are optional here." }));
       card.appendChild(gradeBox(a, grades));
     }
     return card;
@@ -262,35 +273,112 @@
   });
 
   /* ---------- questions ---------- */
-  const DRAFT_KEY = "question_round_draft_v1";
+  const DRAFT_KEY = "question_round_draft_v2";
   const BOXES = 8;
+  const MAX_OPTS = 6;
+  const LETTERS = "ABCDEF";
   function timeOptions(select, from, to, step, value) {
     select.replaceChildren();
     for (let t = from; t <= to; t += step) select.appendChild(el("option", { value: String(t), text: fmtTime(t) }));
     select.value = String(value);
   }
+
+  /* Option boxes for a multiple-choice question, each with a "right
+     answer" button. Used when adding a round and when editing. */
+  function optionEditor(name, options, correct, onChange) {
+    const wrap = el("div", { class: "opt-editor" });
+    const rows = [];
+    const addRow = (value) => {
+      const i = rows.length;
+      const radio = el("input", { type: "radio", name, value: String(i), "aria-label": `Option ${LETTERS[i]} is the right answer` });
+      const input = el("input", { type: "text", class: "opt-in", maxlength: "300", placeholder: `Option ${LETTERS[i]}`, "aria-label": `Option ${LETTERS[i]}` });
+      input.value = value || "";
+      radio.addEventListener("change", onChange);
+      input.addEventListener("input", onChange);
+      const row = el("label", { class: "opt-row" }, radio, el("span", { class: "letter", text: LETTERS[i] }), input);
+      rows.push({ radio, input, row });
+      wrap.insertBefore(row, more);
+      more.classList.toggle("hidden", rows.length >= MAX_OPTS);
+    };
+    const more = el("button", { type: "button", class: "link-small", text: "+ Add option", onclick: () => { addRow(""); onChange(); } });
+    wrap.appendChild(el("p", { class: "muted small opt-hint", text: "Tick the circle next to the right answer." }));
+    wrap.appendChild(more);
+    const start = Math.max(4, (options || []).length);
+    for (let i = 0; i < Math.min(start, MAX_OPTS); i++) addRow((options || [])[i]);
+    if (correct !== null && correct !== undefined && rows[correct]) rows[correct].radio.checked = true;
+    return {
+      node: wrap,
+      values: () => rows.map(r => r.input.value),
+      correct: () => { const r = rows.findIndex(x => x.radio.checked); return r < 0 ? null : r; }
+    };
+  }
+
+  /* Checks one multiple-choice question before saving. Returns the empty
+     boxes removed and the right answer moved to match, or an error. */
+  function tidyMcq(values, correct) {
+    const opts = [];
+    let right = null;
+    values.forEach((v, i) => {
+      const t = v.trim();
+      if (!t) return;
+      if (i === correct) right = opts.length;
+      opts.push(t);
+    });
+    if (opts.length < 2) return { error: "needs at least 2 options." };
+    if (right === null) return { error: correct === null ? "pick which option is right (tick its circle)." : "the option ticked as right is empty." };
+    return { options: opts, correct: right };
+  }
+
+  const slots = [];
   function buildNewRoundForm() {
     const box = $("new-qs");
     if (box.childElementCount) return;
     let draft = {};
     try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}"); } catch (e) {}
+    const items = draft.items || [];
     for (let i = 0; i < BOXES; i++) {
+      const d = items[i] || {};
       const ta = el("textarea", { class: "new-q", maxlength: "2000", "aria-label": `Question ${i + 1}`, placeholder: `Question ${i + 1}` });
-      ta.value = (draft.texts && draft.texts[i]) || "";
+      ta.value = d.text || "";
       ta.addEventListener("input", saveDraft);
-      box.appendChild(el("div", { class: "q-input" }, el("span", { class: "num", text: String(i + 1) }), ta));
+      const editor = optionEditor(`new-right-${i}`, d.options, d.correct, saveDraft);
+      const slot = { ta, editor, kind: d.kind === "mcq" ? "mcq" : "video" };
+      const vBtn = el("button", { type: "button", class: "kind-btn", text: "🎥 Video" });
+      const mBtn = el("button", { type: "button", class: "kind-btn", text: "☑ Multiple choice" });
+      const setKind = k => {
+        slot.kind = k;
+        vBtn.classList.toggle("on", k === "video"); vBtn.setAttribute("aria-pressed", String(k === "video"));
+        mBtn.classList.toggle("on", k === "mcq"); mBtn.setAttribute("aria-pressed", String(k === "mcq"));
+        editor.node.classList.toggle("hidden", k !== "mcq");
+      };
+      vBtn.addEventListener("click", () => { setKind("video"); saveDraft(); });
+      mBtn.addEventListener("click", () => { setKind("mcq"); saveDraft(); });
+      setKind(slot.kind);
+      slot.setKind = setKind;
+      slots.push(slot);
+      box.appendChild(el("div", { class: "q-input" }, el("span", { class: "num", text: String(i + 1) }),
+        el("div", { class: "slot-body" },
+          el("div", { class: "kind-pick", role: "group", "aria-label": `Question ${i + 1} type` }, vBtn, mBtn),
+          ta, editor.node)));
     }
     timeOptions($("new-prep"), 0, 300, 10, draft.prep ?? 140);
     timeOptions($("new-answer"), 30, 300, 10, draft.answer ?? 80);
-    $("new-prep").addEventListener("change", saveDraft);
-    $("new-answer").addEventListener("change", saveDraft);
+    timeOptions($("new-mcq"), 10, 180, 5, draft.mcq ?? 60);
+    ["new-prep", "new-answer", "new-mcq"].forEach(id => $(id).addEventListener("change", saveDraft));
   }
   function saveDraft() {
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
-        texts: [...document.querySelectorAll(".new-q")].map(t => t.value),
-        prep: Number($("new-prep").value), answer: Number($("new-answer").value) }));
+        items: slots.map(s => ({ kind: s.kind, text: s.ta.value, options: s.editor.values(), correct: s.editor.correct() })),
+        prep: Number($("new-prep").value), answer: Number($("new-answer").value), mcq: Number($("new-mcq").value) }));
     } catch (e) {}
+  }
+  function clearRoundForm() {
+    $("new-qs").replaceChildren();
+    slots.length = 0;
+    const keep = { prep: Number($("new-prep").value), answer: Number($("new-answer").value), mcq: Number($("new-mcq").value) };
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(keep)); } catch (e) {}
+    buildNewRoundForm();
   }
 
   async function loadQuestions() {
@@ -319,9 +407,13 @@
           : att.length ? el("span", { class: "tag warn", text: "In progress" })
           : el("span", { class: "tag", text: "Not started yet" });
         const on = inRound.filter(x => x.active).length;
+        const vid = inRound.find(x => x.kind !== "mcq"), mcq = inRound.find(x => x.kind === "mcq");
+        const parts = [`${on} question${on === 1 ? "" : "s"}`];
+        if (vid) parts.push(`video: ${fmtTime(vid.prep_seconds)} reading, ${fmtTime(vid.answer_seconds)} answer`);
+        if (mcq) parts.push(`multiple choice: ${fmtTime(mcq.answer_seconds)} each`);
         list.appendChild(el("div", { class: "card round-card" },
           el("div", { class: "round-head" }, el("h2", { text: `Round ${r}` }), status),
-          el("p", { class: "muted small", text: `${on} question${on === 1 ? "" : "s"} · ${fmtTime(inRound[0].prep_seconds)} reading · ${fmtTime(inRound[0].answer_seconds)} answer` }),
+          el("p", { class: "muted small", text: parts.join(" · ") }),
           inRound.map((x, i) => questionItem(x, i + 1))));
       });
       const practice = qs.filter(x => x.is_practice);
@@ -339,9 +431,16 @@
 
   function questionItem(x, n) {
     const item = el("div", { class: "q-item" + (x.active ? "" : " off") });
+    const isMcq = x.kind === "mcq";
     const view = () => {
       item.replaceChildren(
-        el("div", { class: "q-text" }, el("b", { text: `${n}. ` }), x.text),
+        el("div", { class: "q-text" }, el("b", { text: `${n}. ` }), x.text,
+          isMcq ? el("span", { class: "tag mcq inline", text: "Multiple choice" }) : null),
+        isMcq ? el("ol", { class: "mcq-list small-list" }, (x.options || []).map((o, i) =>
+          el("li", { class: "mcq-row" + (i === x.correct_option ? " right" : "") },
+            el("span", { class: "letter", "aria-hidden": "true", text: LETTERS[i] }),
+            el("span", { class: "opt-text", text: o }),
+            i === x.correct_option ? el("span", { class: "mark ok", text: "Right answer" }) : null))) : null,
         el("div", { class: "q-actions" },
           el("button", { class: "link-small", text: "Edit", onclick: edit }),
           el("button", { class: "link-small", text: x.active ? "Turn off" : "Turn on", onclick: toggle }),
@@ -351,13 +450,24 @@
       const ta = el("textarea", { maxlength: "2000", "aria-label": "Question text" });
       ta.value = x.text;
       const msg = el("span", { class: "muted small" });
-      item.replaceChildren(ta, el("div", { class: "q-actions" },
+      const editor = isMcq ? optionEditor(`edit-right-${x.id}`, x.options, x.correct_option, () => {}) : null;
+      item.replaceChildren(ta, editor ? editor.node : null, el("div", { class: "q-actions" },
         el("button", { class: "btn small-btn", text: "Save", onclick: async e => {
+          let tidy = null;
+          if (editor) {
+            tidy = tidyMcq(editor.values(), editor.correct());
+            if (tidy.error) { msg.textContent = "This question " + tidy.error; return; }
+          }
           e.target.disabled = true;
           msg.textContent = "Saving…";
           try {
             await q(() => App.sb().rpc("update_question", { p_id: x.id, p_text: ta.value, p_active: x.active }));
             x.text = ta.value.trim();
+            if (tidy) {
+              await q(() => App.sb().rpc("update_mcq", { p_id: x.id, p_options: tidy.options, p_correct: tidy.correct }));
+              x.options = tidy.options;
+              x.correct_option = tidy.correct;
+            }
             view();
           } catch (err) { msg.textContent = App.friendlyError(err); e.target.disabled = false; }
         } }),
@@ -380,21 +490,34 @@
   $("btn-add-round").addEventListener("click", async () => {
     const btn = $("btn-add-round"), errBox = $("add-round-error");
     errBox.classList.add("hidden");
-    const texts = [...document.querySelectorAll(".new-q")].map(t => t.value.trim()).filter(Boolean);
-    if (!texts.length) { errBox.textContent = "Type at least one question."; errBox.classList.remove("hidden"); return; }
+    const fail = text => { errBox.textContent = text; errBox.classList.remove("hidden"); };
+    const items = [];
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i], text = s.ta.value.trim();
+      if (!text) continue;
+      if (s.kind === "mcq") {
+        const tidy = tidyMcq(s.editor.values(), s.editor.correct());
+        if (tidy.error) { fail(`Question ${i + 1} ${tidy.error}`); s.ta.focus(); return; }
+        items.push({ kind: "mcq", text, options: tidy.options, correct: tidy.correct });
+      } else {
+        items.push({ kind: "video", text });
+      }
+    }
+    if (!items.length) { fail("Type at least one question."); return; }
     const r = btn.dataset.round;
-    if (!confirm(`Save round ${r} with ${texts.length} question${texts.length === 1 ? "" : "s"}? She'll get ${texts.length === 1 ? "it" : "them"} after the rounds before it.`)) return;
+    const m = items.filter(x => x.kind === "mcq").length;
+    const kinds = m === 0 ? "" : m === items.length ? " (all multiple choice)" : ` (${m} multiple choice)`;
+    if (!confirm(`Save round ${r} with ${items.length} question${items.length === 1 ? "" : "s"}${kinds}? She'll get ${items.length === 1 ? "it" : "them"} after the rounds before it.`)) return;
     btn.disabled = true;
     try {
-      await q(() => App.sb().rpc("add_question_round", {
-        p_texts: texts, p_prep_seconds: Number($("new-prep").value), p_answer_seconds: Number($("new-answer").value) }));
-      document.querySelectorAll(".new-q").forEach(t => { t.value = ""; });
-      saveDraft();
+      await q(() => App.sb().rpc("add_round", {
+        p_items: items, p_prep_seconds: Number($("new-prep").value),
+        p_answer_seconds: Number($("new-answer").value), p_mcq_seconds: Number($("new-mcq").value) }));
+      clearRoundForm();
       await loadQuestions();
       window.scrollTo(0, 0);
     } catch (e) {
-      errBox.textContent = "Couldn't save: " + App.friendlyError(e);
-      errBox.classList.remove("hidden");
+      fail("Couldn't save: " + App.friendlyError(e));
     }
     btn.disabled = false;
   });

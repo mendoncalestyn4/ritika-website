@@ -242,6 +242,105 @@ select test.check('cand: turned-off question left out', (:'s4'::json)->>'total',
 select test.check('cand: only R4 b served', test.val($q$select public.next_question('$q$ || ((:'s4'::json)->>'attempt_id') || $q$')->>'text'$q$), 'R4 b');
 reset role;
 
+-- ---------------- multiple-choice questions ----------------
+update public.attempts set finished_at = now() where finished_at is null;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: cannot add a mixed round', test.try($q$select public.add_round('[{"kind":"video","text":"x"}]'::jsonb)$q$), 'blocked');
+select test.check('cand: cannot change options', test.try($q$select public.update_mcq(1, array['a','b'], 0)$q$), 'blocked');
+select test.check('cand: cannot call check_mcq', test.try($q$select public.check_mcq(array['a','b'], 0)$q$), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: mcq with 1 option refused', test.try($q$select public.add_round('[{"kind":"mcq","text":"q","options":["a"],"correct":0}]'::jsonb)$q$), 'blocked');
+select test.check('g1: mcq with 7 options refused', test.try($q$select public.add_round('[{"kind":"mcq","text":"q","options":["a","b","c","d","e","f","g"],"correct":0}]'::jsonb)$q$), 'blocked');
+select test.check('g1: mcq with no right answer refused', test.try($q$select public.add_round('[{"kind":"mcq","text":"q","options":["a","b"]}]'::jsonb)$q$), 'blocked');
+select test.check('g1: mcq right answer on empty box refused', test.try($q$select public.add_round('[{"kind":"mcq","text":"q","options":["a","","b"],"correct":1}]'::jsonb)$q$), 'blocked');
+select test.check('g1: unknown type refused', test.try($q$select public.add_round('[{"kind":"essay","text":"q"}]'::jsonb)$q$), 'blocked');
+select test.check('g1: over-long option refused', test.try(format($q$select public.add_round('[{"kind":"mcq","text":"q","options":["%s","b"],"correct":0}]'::jsonb)$q$, repeat('x', 301))), 'blocked');
+select test.check('g1: silly mcq time refused', test.try($q$select public.add_round('[{"kind":"mcq","text":"q","options":["a","b"],"correct":0}]'::jsonb, 140, 80, 2)$q$), 'blocked');
+select test.check('g1: failed adds left no questions', test.val($q$select count(*) from public.questions where text = 'q'$q$), '0');
+select test.check('g1: adds mixed round 5', test.val($q$select public.add_round('[{"kind":"mcq","text":"M1","options":[" Gate A ","","Gate B","Gate C"],"correct":2},{"kind":"video","text":"V2"},{"kind":"mcq","text":"","options":["x","y"],"correct":0},{"kind":"mcq","text":"M3","options":["Yes","No"],"correct":0}]'::jsonb, 140, 80, 45)$q$), '5');
+select test.check('g1: round 5 has 3 questions (empty skipped)', test.val('select count(*) from public.questions where round = 5'), '3');
+select test.check('g1: empty option boxes dropped, text trimmed', test.val($q$select array_to_string(options, '|') from public.questions where text = 'M1'$q$), 'Gate A|Gate B|Gate C');
+select test.check('g1: right answer moved past empty box', test.val($q$select correct_option::text from public.questions where text = 'M1'$q$), '1');
+select test.check('g1: mcq timing', test.val($q$select prep_seconds || '/' || answer_seconds from public.questions where text = 'M1'$q$), '0/45');
+select test.check('g1: video timing in mixed round', test.val($q$select prep_seconds || '/' || answer_seconds from public.questions where text = 'V2'$q$), '140/80');
+select test.check('g1: positions in order', test.val($q$select string_agg(text, ',' order by position) from public.questions where round = 5$q$), 'M1,V2,M3');
+select test.check('g1: update_mcq empty option refused', test.try($q$select public.update_mcq((select id from public.questions where text = 'M3'), array['Yes',''], 0)$q$), 'blocked');
+select test.check('g1: update_mcq bad index refused', test.try($q$select public.update_mcq((select id from public.questions where text = 'M3'), array['Yes','No'], 2)$q$), 'blocked');
+select test.check('g1: update_mcq on video question refused', test.try($q$select public.update_mcq((select id from public.questions where text = 'V2'), array['a','b'], 0)$q$), 'blocked');
+select test.check('g1: changes M3 right answer', test.try($q$select public.update_mcq((select id from public.questions where text = 'M3'), array['Yes','No','Maybe'], 1)$q$), 'ok');
+reset role;
+
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: status counts video questions in round 5', test.val($q$select public.my_status()->>'videos'$q$), '1');
+select public.start_attempt() as s5 \gset
+select (:'s5'::json)->>'attempt_id' as a5 \gset
+select test.check('cand: round 5 total 3', (:'s5'::json)->>'total', '3');
+select test.check('cand: round 5 has 1 video question', (:'s5'::json)->>'videos', '1');
+select public.next_question(:'a5') as m1 \gset
+select (:'m1'::json)->>'answer_id' as m1ans \gset
+select test.check('cand: mcq comes with its type', (:'m1'::json)->>'kind', 'mcq');
+select test.check('cand: mcq comes with options', (:'m1'::json)->>'options', '["Gate A","Gate B","Gate C"]');
+select test.check('cand: mcq never shows the right answer', ((:'m1'::json)::jsonb ? 'correct_option')::text, 'false');
+reset role;
+update public.settings set candidate_can_rewatch = true, candidate_sees_grades = true;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: right answer hidden before she answers', test.val(format($q$select coalesce(correct_option::text, 'hidden') from public.answers where id = '%s'$q$, :'m1ans')), 'hidden');
+select test.check('cand: video submit on mcq refused', test.try(format($q$select public.submit_answer('%s', 10, false, null, null)$q$, :'m1ans')), 'blocked');
+select test.check('cand: option out of range refused', test.try(format($q$select public.submit_mcq('%s', 3, 10, false)$q$, :'m1ans')), 'blocked');
+select test.check('cand: negative option refused', test.try(format($q$select public.submit_mcq('%s', -1, 10, false)$q$, :'m1ans')), 'blocked');
+select test.check('cand: mcq on made-up answer refused', test.try($q$select public.submit_mcq(gen_random_uuid(), 0, 10, false)$q$), 'blocked');
+select test.check('cand: picks the right option', test.try(format($q$select public.submit_mcq('%s', 1, 999, false)$q$, :'m1ans')), 'ok');
+select test.check('cand: changing her pick afterwards does nothing', test.try(format($q$select public.submit_mcq('%s', 0, 5, false)$q$, :'m1ans')), 'ok');
+select test.check('cand: sees she was right', test.val(format($q$select chosen_option || '/' || correct_option || '/' || is_correct from public.answers where id = '%s'$q$, :'m1ans')), '1/1/true');
+select public.next_question(:'a5') as v2 \gset
+select test.check('cand: video question in mixed round', (:'v2'::json)->>'kind', 'video');
+select test.check('cand: video question has no options', coalesce((:'v2'::json)->>'options', 'none'), 'none');
+select test.check('cand: mcq submit on video refused', test.try(format($q$select public.submit_mcq('%s', 0, 10, false)$q$, (:'v2'::json)->>'answer_id')), 'blocked');
+select test.check('cand: submit V2', test.try(format($q$select public.submit_answer('%s', 10, false, null, null)$q$, (:'v2'::json)->>'answer_id')), 'ok');
+select public.next_question(:'a5') as m3 \gset
+select test.check('cand: M3 shows changed options', (:'m3'::json)->>'options', '["Yes","No","Maybe"]');
+select test.check('cand: time runs out with no pick', test.try(format($q$select public.submit_mcq('%s', null, 45, false)$q$, (:'m3'::json)->>'answer_id')), 'ok');
+select test.check('cand: no pick is marked wrong and timed out', test.val(format($q$select coalesce(chosen_option::text, 'none') || '/' || is_correct || '/' || timed_out from public.answers where id = '%s'$q$, (:'m3'::json)->>'answer_id')), 'none/false/true');
+select test.check('cand: finish round 5', test.val(format($q$select public.finish_attempt('%s')->>'missing_videos'$q$, :'a5')), '1');
+reset role;
+update public.settings set candidate_can_rewatch = false, candidate_sees_grades = false;
+select test.check('db: mcq seconds capped', (select seconds_taken::text from public.answers where id = :'m1ans'), '45.0');
+select test.check('db: mcq answer not counted as missing video', (select upload_failed::text from public.answers where id = :'m1ans'), 'false');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: grader sees her pick and the right one', test.val(format($q$select chosen_option || '/' || correct_option || '/' || array_length(options, 1) from public.answers where id = '%s'$q$, :'m1ans')), '1/1/3');
+select test.check('g1: can still grade an mcq answer', test.try(format($q$insert into public.grades (answer_id, score) values ('%s', 10)$q$, :'m1ans')), 'ok');
+reset role;
+
+-- ---------------- a week between rounds ----------------
+-- Round 5 was finished "a week ago" on another phone; a new round is added
+-- in between. When she logs in again she goes on to the next round.
+update public.attempts set started_at = started_at - interval '7 days',
+  finished_at = finished_at - interval '7 days';
+update public.answers set shown_at = shown_at - interval '7 days',
+  submitted_at = submitted_at - interval '7 days';
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: adds round 6 during the week', test.val($q$select public.add_round('[{"kind":"video","text":"R6 one"}]'::jsonb)$q$), '6');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: a week later, status says round 6', test.val($q$select (public.my_status()->>'round') || '/' || (public.my_status()->>'unfinished')$q$), '6/false');
+select test.check('cand: a week later, she starts round 6', test.val($q$select public.start_attempt()->>'round'$q$), '6');
+select test.check('cand: and gets round 6''s question', test.val($q$select public.next_question((select id from public.attempts where finished_at is null))->>'text'$q$), 'R6 one');
+reset role;
+-- She stops half way and comes back a week later: she carries on, same round.
+update public.attempts set started_at = started_at - interval '7 days' where finished_at is null;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: half-done round resumes a week later', test.val($q$select (public.start_attempt()->>'round') || '/' || (public.start_attempt()->>'resumed')$q$), '6/true');
+reset role;
+
 \echo
 select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;
 select 'TOTAL: ' || count(*) filter (where pass) || ' passed, ' || count(*) filter (where not pass) || ' failed' from test.results;
