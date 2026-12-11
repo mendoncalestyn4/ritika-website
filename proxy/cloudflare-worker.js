@@ -10,7 +10,7 @@
    Hello World → Deploy → Edit code → replace everything with this file
    → Deploy. Then put the Worker's address in config.js (API_PROXY_URL). */
 
-const SUPABASE = "https://yqyxmisnhipnfwnnpih.supabase.co";
+const SUPABASE = "https://yqyxmisnhipnfwnnpnih.supabase.co";
 const SITES = ["https://ritika-assestment.vercel.app", "https://ritika-assessment.vercel.app"];
 
 export default {

@@ -12,7 +12,7 @@
    NEVER paste the "service_role" / "secret" key or the database password here.
    ===================================================================== */
 window.APP_CONFIG = {
-  SUPABASE_URL: "https://yqyxmisnhipnfwnnpih.supabase.co",
+  SUPABASE_URL: "https://yqyxmisnhipnfwnnpnih.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_uqYsaorgOskQLpO-prNq-A_svb8HNKj",
 
   /* Jio Wi-Fi (and some other providers in India) block supabase.co.
