@@ -36,14 +36,28 @@ SQL Editor → New query → paste `supabase/3-add-people.sql`, change the 3 ema
 5. Tap **Commit changes** → **Commit changes**.
 6. **Don't** copy the `service_role` / secret key anywhere. The anon key is fine to have in a public site: it only lets people try to log in.
 
-## 7. Put the site online (GitHub Pages)
+## 7. Put the site online (pick one)
+Both are free. The videos and questions stay on Supabase, so the host only serves a few small files.
+
+### Option A: Vercel (recommended)
+1. Go to vercel.com → **Sign Up** → **Continue with GitHub** (the Hobby plan is free).
+2. **Add New…** → **Project** → find `ritika-website` → **Import**. If it isn't listed, tap **Adjust GitHub App Permissions** and allow that repo.
+3. Framework Preset: **Other**. Leave the build and output settings empty → **Deploy**.
+4. After about a minute you get a link like `https://ritika-website.vercel.app`. That's the site.
+5. Every commit to `claude/friendly-einstein-f24j60` (the repo's main branch) updates the site by itself.
+
+Vercel also sends extra security settings (in `vercel.json`): no other site can show this one inside a frame, and search engines are told not to list it. With Vercel the GitHub repo can be made private (repo Settings → General → Danger Zone → Change visibility), and the site keeps working.
+
+### Option B: GitHub Pages
 1. On github.com, open this repo → **Settings** → **Pages** (left menu).
 2. Under **Build and deployment** → **Source**, pick **Deploy from a branch**.
 3. Branch: `claude/friendly-einstein-f24j60`, folder `/ (root)` → **Save**.
-4. Wait 1 to 3 minutes and refresh. The page shows the link, like `https://mendoncalestyn4.github.io/ritika-website/`. That's the site.
-5. Every time a change is committed to that branch, the site updates by itself within a few minutes.
+4. Wait 1 to 3 minutes and refresh. The page shows the link, like `https://mendoncalestyn4.github.io/ritika-website/`.
+5. The repo has to stay public for free GitHub Pages. That's safe: no keys, questions or videos are in it.
 
-The site tells search engines not to list it, and nothing can be seen without logging in. The questions and videos stay on Supabase, never in the site's files.
+(Cloudflare Pages and Netlify also work; the `_headers` file sets the same security settings there.)
+
+Either way, nothing can be seen without logging in, and every page tells search engines not to list it.
 
 ## 8. Put the real questions in (on the website)
 Log in as a grader → **Questions** tab.
@@ -67,7 +81,7 @@ The questions live only on the server. She gets one at a time, so she can't read
 Videos are kept for good in the private `answers` storage. Nobody can delete or replace them from the site, not even graders. Only you, as owner of the Supabase project, could remove one from the dashboard (Storage → answers). Keep an eye on storage space: Supabase → Project Settings → Usage shows how much is used.
 
 ## 10. Try it
-Open the site (GitHub Pages link) on her phone, log in as the candidate, do the practice and the real questions. Then log in as yourself on any device and check the grader page shows the videos.
+Open the site link on her phone, log in as the candidate, do the practice and the real questions. Then log in as yourself on any device and check the grader page shows the videos.
 
 Quick phone checklist:
 1. Camera and microphone ask for permission and you can see yourself.

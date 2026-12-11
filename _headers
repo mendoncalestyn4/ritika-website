@@ -1,0 +1,11 @@
+# Security headers for Netlify and Cloudflare Pages (Vercel uses vercel.json).
+/*
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=()
+  X-Robots-Tag: noindex, nofollow
+
+/config.js
+  Cache-Control: no-cache

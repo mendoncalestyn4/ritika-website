@@ -41,7 +41,7 @@ Tested: 197 database checks, 25 stress checks, and 166 click-through checks at p
 
 ## Waiting on the owner
 
-- [ ] Turn on GitHub Pages (Settings → Pages → this branch, root)
+- [ ] Put the site online: Vercel (import the repo, preset Other) or GitHub Pages (SETUP.md step 7)
 - [ ] Follow SETUP.md: Supabase project with 2FA, run the 3 SQL scripts, create the 3 accounts, turn off sign-ups, paste URL and anon key into config.js
 - [ ] Add the real questions on the grader page (Questions tab) and turn off the 2 samples
 - [ ] Test on her phone with the checklist in SETUP.md step 10
