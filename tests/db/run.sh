@@ -14,4 +14,6 @@ run "$root/supabase/1-setup-database.sql"
 run "$root/supabase/1-setup-database.sql"   # running it twice must work
 run "$root/supabase/2-setup-video-storage.sql"
 run "$root/supabase/2-setup-video-storage.sql"
+run "$root/supabase/4-change-passwords.sql"
+run "$root/supabase/4-change-passwords.sql"
 psql -X -q -d "$db" -f "$here/security-test.sql"

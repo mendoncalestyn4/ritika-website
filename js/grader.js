@@ -22,6 +22,66 @@
 
   $("btn-signout").addEventListener("click", () => App.signOut());
 
+  /* ---------- change a password (grader only) ----------
+     The database checks the grader's own current password first
+     (grader_set_password in supabase/4-change-passwords.sql). */
+  const pwDialog = $("pw-dialog");
+  function pwMsg(id, text) {
+    ["pw-error", "pw-ok"].forEach(x => { $(x).classList.add("hidden"); $(x).textContent = ""; });
+    if (text) { $(id).textContent = text; $(id).classList.remove("hidden"); }
+  }
+  function pwUser() { $("pw-user").value = $("pw-who").value; }
+  async function openPassword() {
+    pwMsg();
+    ["pw-new", "pw-new2", "pw-mine"].forEach(x => { $(x).value = ""; });
+    $("pw-save").disabled = true;
+    const who = $("pw-who");
+    App.put(who, el("option", { value: "", text: "Loading…" }));
+    if (typeof pwDialog.showModal === "function") pwDialog.showModal(); else pwDialog.setAttribute("open", "");
+    try {
+      const rows = await q(() => App.sb().rpc("site_logins"));
+      const mine = me && me.session && me.session.user ? (me.session.user.email || "").toLowerCase() : "";
+      App.put(who, (rows || []).map(r => el("option", { value: r.email,
+        text: `${r.display_name || r.email}${(r.email || "").toLowerCase() === mine ? " (you)" : r.role === "candidate" ? " (candidate)" : ""}` })));
+      if (!who.options.length) throw new Error("No accounts found.");
+      pwUser();
+      $("pw-save").disabled = false;
+      $("pw-new").focus();
+    } catch (e) {
+      App.put(who, el("option", { value: "", text: "Couldn't load the accounts" }));
+      pwMsg("pw-error", /function|schema cache|could not find/i.test(String(e && e.message))
+        ? "Password changing isn't switched on yet. Run supabase/4-change-passwords.sql in Supabase first."
+        : App.friendlyError(e));
+    }
+  }
+  function closePassword() {
+    ["pw-new", "pw-new2", "pw-mine"].forEach(x => { $(x).value = ""; });
+    if (typeof pwDialog.close === "function") pwDialog.close(); else pwDialog.removeAttribute("open");
+  }
+  $("btn-password").addEventListener("click", openPassword);
+  $("pw-close").addEventListener("click", closePassword);
+  $("pw-who").addEventListener("change", () => { pwUser(); pwMsg(); });
+  $("pw-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = $("pw-who").value, np = $("pw-new").value, np2 = $("pw-new2").value, mine = $("pw-mine").value;
+    if (!email) return pwMsg("pw-error", "Pick whose password to change.");
+    if (np.length < 8) return pwMsg("pw-error", "The new password needs at least 8 characters.");
+    if (np !== np2) return pwMsg("pw-error", "The two new passwords don't match.");
+    if (!mine) return pwMsg("pw-error", "Type your own current password.");
+    pwMsg();
+    $("pw-save").disabled = true;
+    try {
+      await q(() => App.sb().rpc("grader_set_password", { p_email: email, p_new_password: np, p_my_password: mine }));
+      const name = $("pw-who").selectedOptions[0] ? $("pw-who").selectedOptions[0].textContent : email;
+      ["pw-new", "pw-new2", "pw-mine"].forEach(x => { $(x).value = ""; });
+      pwMsg("pw-ok", `Done. ${name.replace(/ \((you|candidate)\)$/, "")}'s password is changed. Use the new one at the next login.`);
+    } catch (err) {
+      pwMsg("pw-error", App.friendlyError(err));
+    } finally {
+      $("pw-save").disabled = false;
+    }
+  });
+
   function problem(err, retry) {
     $("problem-text").textContent = App.friendlyError(err);
     $("btn-problem-retry").onclick = retry;

@@ -130,6 +130,22 @@
     return rs.length ? Math.min(...rs) : null;
   }
   const rpcs = {
+    site_logins() {
+      if (role() !== "grader") return err("Only the grader can see this", "P0001");
+      const rows = db.profiles.map(p => ({ email: db.users.find(u => u.id === p.id).email, role: p.role, display_name: p.display_name, me: p.id === uid() }))
+        .sort((a, b) => (b.me - a.me) || (a.role < b.role ? 1 : a.role > b.role ? -1 : 0));
+      return { data: rows.map(({ me, ...r }) => r), error: null };
+    },
+    grader_set_password({ p_email, p_new_password, p_my_password }) {
+      if (role() !== "grader") return err("Only the grader can change passwords", "P0001");
+      const mine = db.users.find(u => u.id === uid());
+      if (!p_my_password || mine.password !== p_my_password) return err("Your current password is wrong", "P0001");
+      if (!p_new_password || p_new_password.length < 8) return err("The new password needs at least 8 characters", "P0001");
+      const t = db.users.find(u => u.email.toLowerCase() === String(p_email || "").trim().toLowerCase());
+      if (!t || !db.profiles.some(p => p.id === t.id)) return err("That account is not on the site", "P0001");
+      t.password = p_new_password; save();
+      return { data: "Password changed for " + p_email, error: null };
+    },
     practice_question() {
       if (!role()) return err("Not allowed", "42501");
       const q = db.questions.filter(x => x.active && x.is_practice)[0];

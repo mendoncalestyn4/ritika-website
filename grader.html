@@ -22,6 +22,7 @@
         <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
       </div>
     </div>
+    <button class="link-btn" id="btn-password">Password</button>
     <button class="link-btn" id="btn-signout">Log out</button>
   </div>
 </header>
@@ -92,6 +93,29 @@
     <div id="answer-list"></div>
   </section>
 </main>
+
+<!-- CHANGE A PASSWORD (grader only) -->
+<dialog id="pw-dialog" class="pw-dialog" aria-labelledby="pw-title">
+  <form id="pw-form" novalidate>
+    <h2 id="pw-title">Change a password</h2>
+    <p class="muted small">Only you can change passwords, for yourself or the candidate.</p>
+    <label for="pw-who">Whose password</label>
+    <select id="pw-who"></select>
+    <input id="pw-user" type="text" autocomplete="username" class="hidden" tabindex="-1" aria-hidden="true" readonly>
+    <label for="pw-new">New password (at least 8 characters)</label>
+    <input id="pw-new" type="password" autocomplete="new-password">
+    <label for="pw-new2">Type the new password again</label>
+    <input id="pw-new2" type="password" autocomplete="new-password">
+    <label for="pw-mine">Your own current password</label>
+    <input id="pw-mine" type="password" autocomplete="current-password">
+    <div id="pw-error" class="error hidden" role="alert"></div>
+    <div id="pw-ok" class="okbox hidden" role="status"></div>
+    <div class="pw-actions">
+      <button class="btn gold" type="submit" id="pw-save">Change password</button>
+      <button class="btn outline" type="button" id="pw-close">Close</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="config.js"></script>
 <script src="vendor/supabase-2.120.0.js"></script>

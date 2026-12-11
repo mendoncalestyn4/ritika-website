@@ -517,3 +517,12 @@ header .right { gap: 0.45em; }
   .report-item, .feedback { break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---------- change-password box (grader page) ---------- */
+.pw-dialog { border: none; border-radius: var(--radius); padding: 1.3rem 1.2rem; width: calc(100% - 2rem); max-width: 28rem;
+  max-height: calc(100% - 2rem); overflow: auto; box-shadow: var(--shadow-lift); color: var(--text); background: var(--card); }
+.pw-dialog::backdrop { background: rgba(15,35,66,0.55); }
+.pw-dialog h2 { margin-top: 0; }
+.pw-dialog .error, .pw-dialog .okbox { margin-top: 0.9rem; }
+.pw-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+.pw-actions .btn { flex: 1 1 10rem; margin: 0; }

@@ -391,6 +391,42 @@ select test.check('cand: cannot change ratings', test.val(format($q$with u as (u
 reset role;
 select test.check('db: ratings still there', (select skills->>'smile' from public.grades where answer_id = :'r6ans'), '5');
 
+-- ---------------- changing passwords ----------------
+update auth.users set encrypted_password = extensions.crypt('grader-pass-1', extensions.gen_salt('bf'))
+ where email = 'g1@test';
+update auth.users set encrypted_password = extensions.crypt('cand-pass-1', extensions.gen_salt('bf'))
+ where email = 'cand@test';
+set role anon;
+select test.check('anon: cannot list logins', test.try('select * from public.site_logins()'), 'blocked');
+select test.check('anon: cannot change a password', test.try($q$select public.grader_set_password('cand@test', 'newpass123', 'x')$q$), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: cannot list logins', test.try('select * from public.site_logins()'), 'blocked');
+select test.check('cand: cannot change her password', test.try($q$select public.grader_set_password('cand@test', 'newpass123', 'cand-pass-1')$q$), 'blocked');
+select test.check('cand: cannot read auth.users', test.val('select count(*) from auth.users'), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select test.check('no role: cannot change a password', test.try($q$select public.grader_set_password('cand@test', 'newpass123', 'x')$q$), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: lists the site logins (not strangers)', test.val('select count(*) from public.site_logins()'), '3');
+select test.check('g1: own login listed first', test.val('select email from public.site_logins() limit 1'), 'g1@test');
+select test.check('g1: wrong own password refused', test.try($q$select public.grader_set_password('cand@test', 'newpass123', 'nope')$q$), 'blocked');
+select test.check('g1: empty own password refused', test.try($q$select public.grader_set_password('cand@test', 'newpass123', '')$q$), 'blocked');
+select test.check('g1: short new password refused', test.try($q$select public.grader_set_password('cand@test', 'short', 'grader-pass-1')$q$), 'blocked');
+select test.check('g1: stranger account refused', test.try($q$select public.grader_set_password('stranger@test', 'newpass123', 'grader-pass-1')$q$), 'blocked');
+select test.check('g1: changes her password', test.try($q$select public.grader_set_password('CAND@test', 'cand-new-pass', 'grader-pass-1')$q$), 'ok');
+select test.check('g1: changes own password', test.try($q$select public.grader_set_password('g1@test', 'grader-new-pass', 'grader-pass-1')$q$), 'ok');
+select test.check('g1: old own password no longer works', test.try($q$select public.grader_set_password('cand@test', 'cand-new-pass', 'grader-pass-1')$q$), 'blocked');
+reset role;
+select test.check('db: her new password works', (select (extensions.crypt('cand-new-pass', encrypted_password) = encrypted_password)::text from auth.users where email = 'cand@test'), 'true');
+select test.check('db: her old password gone', (select (extensions.crypt('cand-pass-1', encrypted_password) = encrypted_password)::text from auth.users where email = 'cand@test'), 'false');
+select test.check('db: stored as bcrypt', (select left(encrypted_password, 4) from auth.users where email = 'cand@test'), '$2a$');
+select test.check('db: stranger untouched', (select coalesce(encrypted_password, 'none') from auth.users where email = 'stranger@test'), 'none');
+
 \echo
 select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;
 select 'TOTAL: ' || count(*) filter (where pass) || ' passed, ' || count(*) filter (where not pass) || ' failed' from test.results;
