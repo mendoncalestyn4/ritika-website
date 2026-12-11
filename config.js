@@ -12,8 +12,8 @@
    NEVER paste the "service_role" / "secret" key or the database password here.
    ===================================================================== */
 window.APP_CONFIG = {
-  SUPABASE_URL: "PASTE_YOUR_PROJECT_URL_HERE",
-  SUPABASE_ANON_KEY: "PASTE_YOUR_ANON_PUBLIC_KEY_HERE",
+  SUPABASE_URL: "https://yqyxmisnhipnfwnnpih.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_uqYsaorgOskQLpO-prNq-A_svb8HNKj",
 
   /* Video quality. 2,000,000 ≈ 15 MB per minute (a 1:20 answer ≈ 21 MB).
      Higher is clearer but fills the free 1 GB storage sooner.
