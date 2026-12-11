@@ -300,7 +300,7 @@
   /* ---------- sending a video ---------- */
   function uploadOnce(path, blob, type, token, onProgress) {
     return new Promise((resolve, reject) => {
-      const base = cfg.SUPABASE_URL.replace(/\/+$/, "");
+      const base = App.apiUrl;
       const url = base + "/storage/v1/object/answers/" + path.split("/").map(encodeURIComponent).join("/");
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url);

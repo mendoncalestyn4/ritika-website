@@ -12,6 +12,11 @@ TEST_CONFIG = b"""window.APP_CONFIG = {
   SUPABASE_ANON_KEY: "mock-anon-key-for-local-tests-only",
   VIDEO_BITS_PER_SECOND: 1200000, SIGNED_URL_SECONDS: 900 };"""
 
+# The "plain" server shows the site before setup, whatever config.js holds now.
+PLAIN_CONFIG = b"""window.APP_CONFIG = {
+  SUPABASE_URL: "PASTE_YOUR_PROJECT_URL_HERE",
+  SUPABASE_ANON_KEY: "PASTE_YOUR_ANON_PUBLIC_KEY_HERE" };"""
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -19,6 +24,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = self.path.split("?")[0]
         if mode == "mock" and path == "/config.js":
             return self.send_bytes(TEST_CONFIG, "text/javascript")
+        if mode == "plain" and path == "/config.js":
+            return self.send_bytes(PLAIN_CONFIG, "text/javascript")
         if mode == "mock" and path.startswith("/vendor/supabase-"):
             with open(os.path.join(ROOT, "tests/browser/mock-supabase.js"), "rb") as f:
                 return self.send_bytes(f.read(), "text/javascript")

@@ -9,11 +9,19 @@
     typeof cfg.SUPABASE_ANON_KEY === "string" && cfg.SUPABASE_ANON_KEY.length > 20 &&
     !cfg.SUPABASE_ANON_KEY.startsWith("PASTE");
 
+  /* Where the site talks to Supabase. Some internet providers in India
+     (Jio Wi-Fi among them) block *.supabase.co, so on Vercel the site
+     goes through its own address (/sb, see vercel.json) instead. */
+  const proxyPath = typeof cfg.API_PROXY_PATH === "string" && /^\/[a-z0-9-]+$/i.test(cfg.API_PROXY_PATH)
+    ? cfg.API_PROXY_PATH : "";
+  const apiUrl = proxyPath ? location.origin + proxyPath
+    : (typeof cfg.SUPABASE_URL === "string" ? cfg.SUPABASE_URL.replace(/\/+$/, "") : "");
+
   let client = null;
   function sb() {
     if (!configured) throw new Error("Supabase details are missing in config.js");
     if (!client) {
-      client = window.supabase.createClient(cfg.SUPABASE_URL.replace(/\/+$/, ""), cfg.SUPABASE_ANON_KEY, {
+      client = window.supabase.createClient(apiUrl, cfg.SUPABASE_ANON_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
       });
     }
@@ -140,5 +148,5 @@
     node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false && k !== ""));
   }
 
-  window.App = { put, cfg, configured, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError, mcqResult };
+  window.App = { put, cfg, configured, apiUrl, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError, mcqResult };
 })();
