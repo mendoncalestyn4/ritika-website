@@ -37,7 +37,7 @@ Built:
 - Feedback: score, comment, "how to improve"; she sees it when she logs back in (switch on by default).
 - Switches in the `settings` table: hide_question_while_answering, breather_after_each, candidate_can_rewatch (off), candidate_sees_grades (on), allow_retakes (on), score_max (10).
 
-Tested: 110 database checks, a database stress test, and 104 click-through checks at phone size with screenshots. **Not yet tested:** a real phone, a real Supabase project, real camera and uploads.
+Tested: 110 database checks, a database stress test, and 111 click-through checks at phone size with screenshots (new look added Dec 11: login has "I'm the candidate" / "I'm grading" choice, which only changes wording; role still decides the page; Aa text-size menu; tap-to-score buttons). **Not yet tested:** a real phone, a real Supabase project, real camera and uploads.
 
 ## Waiting on the owner
 

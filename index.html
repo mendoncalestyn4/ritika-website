@@ -9,16 +9,27 @@
 <title>Cabin Crew Assessment – Log in</title>
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="page-login">
 <header>
-  <div class="brand">✈ Cabin Crew <span>Assessment</span></div>
-  <div class="sizes" role="group" aria-label="Text size">
-    <button class="a1" data-size="small"  aria-label="Small text">A</button>
-    <button class="a2" data-size="medium" aria-label="Medium text">A</button>
-    <button class="a3" data-size="large"  aria-label="Large text">A</button>
-    <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+  <div class="brand"><span class="logo" aria-hidden="true">✈</span><span class="brand-text"><small>Cabin Crew</small>Assessment</span></div>
+  <div class="right">
+    <div class="size-menu">
+      <button class="icon-btn" id="btn-size" aria-haspopup="true" aria-expanded="false" aria-label="Text size">Aa</button>
+      <div class="sizes" role="group" aria-label="Text size">
+        <button class="a1" data-size="small"  aria-label="Small text">A</button>
+        <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+        <button class="a3" data-size="large"  aria-label="Large text">A</button>
+        <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+      </div>
+    </div>
   </div>
 </header>
+
+<div class="hero">
+  <div class="hero-icon" aria-hidden="true">✈</div>
+  <h1>Cabin Crew Assessment</h1>
+  <p>Video interview practice, marked by real people.</p>
+</div>
 
 <main>
   <section id="screen-loading" class="card center">
@@ -27,6 +38,7 @@
   </section>
 
   <section id="screen-setup" class="card hidden">
+    <div class="badge-icon gold" aria-hidden="true">⚙</div>
     <h1>Almost ready</h1>
     <p>The login isn't switched on yet: the Supabase details still need to go into <b>config.js</b>.</p>
     <p class="muted">The steps are in <b>SETUP.md</b>.</p>
@@ -34,8 +46,12 @@
   </section>
 
   <section id="screen-login" class="card hidden">
-    <h1>Log in</h1>
-    <p class="muted">Use the email and password you were given.</p>
+    <div class="tabs role-pick" role="group" aria-label="Who is logging in">
+      <button type="button" class="tab active" id="pick-candidate" aria-pressed="true">I'm the candidate</button>
+      <button type="button" class="tab" id="pick-grader" aria-pressed="false">I'm grading</button>
+    </div>
+    <h1 id="login-title">Log in to your assessment</h1>
+    <p class="muted" id="login-sub">Use the email and password you were given.</p>
     <div id="login-notice" class="notice hidden"></div>
     <form id="login-form" novalidate>
       <label for="email">Email</label>
@@ -45,6 +61,7 @@
       <div id="login-error" class="error hidden" role="alert"></div>
       <button class="btn gold" type="submit" id="btn-login">Log in</button>
     </form>
+    <p class="muted small center login-foot">Each person has their own login and only sees their own page.</p>
   </section>
 </main>
 

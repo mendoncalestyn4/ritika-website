@@ -11,13 +11,16 @@
 </head>
 <body>
 <header>
-  <div class="brand">✈ Cabin Crew <span>Grading</span></div>
+  <div class="brand"><span class="logo" aria-hidden="true">✈</span><span class="brand-text"><small>Cabin Crew</small>Grading</span></div>
   <div class="right">
-    <div class="sizes" role="group" aria-label="Text size">
-      <button class="a1" data-size="small"  aria-label="Small text">A</button>
-      <button class="a2" data-size="medium" aria-label="Medium text">A</button>
-      <button class="a3" data-size="large"  aria-label="Large text">A</button>
-      <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+    <div class="size-menu">
+      <button class="icon-btn" id="btn-size" aria-haspopup="true" aria-expanded="false" aria-label="Text size">Aa</button>
+      <div class="sizes" role="group" aria-label="Text size">
+        <button class="a1" data-size="small"  aria-label="Small text">A</button>
+        <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+        <button class="a3" data-size="large"  aria-label="Large text">A</button>
+        <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+      </div>
     </div>
     <button class="link-btn" id="btn-signout">Log out</button>
   </div>

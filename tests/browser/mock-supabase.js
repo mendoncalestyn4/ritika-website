@@ -274,7 +274,7 @@
 
   window.supabase = {
     createClient() {
-      return { auth, from, storage, rpc: (name, args) => later().then(() => rpcs[name] ? rpcs[name](args || {}) : err("no such function")) };
+      return { auth, from, storage, rpc: (name, args) => later().then(() => db.failRpc > 0 ? (db.failRpc--, save(), err("Failed to fetch")) : rpcs[name] ? rpcs[name](args || {}) : err("no such function")) };
     }
   };
 

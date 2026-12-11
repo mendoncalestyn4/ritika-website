@@ -3,6 +3,26 @@
   const $ = id => document.getElementById(id);
   App.setupTextSizes();
 
+  /* Two choices on the login page. They only change the wording: where
+     someone ends up is always decided by the role on their account. */
+  const PICK = {
+    candidate: ["Log in to your assessment", "Use the email and password you were given."],
+    grader: ["Log in to grade", "Watch her answers, give scores and add new questions."]
+  };
+  function pick(who) {
+    if (!PICK[who]) who = "candidate";
+    ["candidate", "grader"].forEach(w => {
+      $("pick-" + w).classList.toggle("active", w === who);
+      $("pick-" + w).setAttribute("aria-pressed", w === who ? "true" : "false");
+    });
+    $("login-title").textContent = PICK[who][0];
+    $("login-sub").textContent = PICK[who][1];
+    try { localStorage.setItem("loginPick", who); } catch (e) { /* ignore */ }
+  }
+  $("pick-candidate").addEventListener("click", () => pick("candidate"));
+  $("pick-grader").addEventListener("click", () => pick("grader"));
+  try { pick(localStorage.getItem("loginPick") || "candidate"); } catch (e) { pick("candidate"); }
+
   function show(name) {
     ["loading", "setup", "login"].forEach(s => $("screen-" + s).classList.toggle("hidden", s !== name));
   }

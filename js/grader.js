@@ -53,15 +53,19 @@
         const sent = mine.filter(x => x.submitted_at).length;
         const awayOn = mine.filter(x => x.away_count > 0).length;
         const gradedByMe = mine.filter(x => grades.some(g => g.answer_id === x.id && g.grader_id === me.session.user.id)).length;
+        const who = names[a.candidate_id] || "Candidate";
         box.appendChild(el("button", { class: "attempt-row", onclick: () => openAttempt(a.id) },
-          el("div", { class: "who", text: `${names[a.candidate_id] || "Candidate"}${a.round ? " · Round " + a.round : ""}` }),
+          el("span", { class: "avatar", "aria-hidden": "true", text: (who.trim()[0] || "C").toUpperCase() }),
+          el("div", { class: "row-main" },
+          el("div", { class: "who", text: `${who}${a.round ? " · Round " + a.round : ""}` }),
           el("div", { class: "meta" },
             el("span", { text: fmtDate(a.started_at) }),
             el("span", { class: a.finished_at ? "tag ok" : "tag warn", text: a.finished_at ? "Finished" : "Not finished" }),
             el("span", null, "Answers: ", el("b", { text: String(sent) })),
             sent - gradedByMe > 0 ? el("span", { class: "tag new", text: `${sent - gradedByMe} to review` }) : null,
             el("span", null, "Graded by you: ", el("b", { text: `${gradedByMe} of ${sent}` })),
-            awayOn ? el("span", { class: "tag warn", text: `Left the site on ${awayOn} answer${awayOn > 1 ? "s" : ""}` }) : null)));
+            awayOn ? el("span", { class: "tag warn", text: `Left the site on ${awayOn} answer${awayOn > 1 ? "s" : ""}` }) : null)),
+          el("span", { class: "chev", "aria-hidden": "true", text: "›" })));
       });
       show("list");
     } catch (e) {
@@ -172,6 +176,23 @@
     const saved = el("span", { class: "saved-msg" });
     const btn = el("button", { class: "btn small-btn", text: "Save" });
 
+    /* Tap-to-score buttons (0 to max). The dropdown stays underneath and
+       holds the value; it's only shown when the scale is too long for buttons. */
+    let chips = null;
+    if (max <= 20) {
+      const syncChips = () => chips.querySelectorAll(".score-chip").forEach(c =>
+        c.classList.toggle("on", c.dataset.v !== "" && c.dataset.v === select.value));
+      chips = el("div", { class: "score-chips", role: "group", "aria-label": "Score" });
+      for (let i = 0; i <= max; i++) chips.appendChild(el("button", { type: "button", class: "score-chip", "data-v": String(i), text: String(i),
+        onclick: () => { select.value = String(i); select.dispatchEvent(new Event("change")); } }));
+      chips.appendChild(el("button", { type: "button", class: "score-chip clear", "data-v": "", text: "Clear",
+        onclick: () => { select.value = ""; select.dispatchEvent(new Event("change")); } }));
+      select.classList.add("visually-hidden");
+      select.setAttribute("tabindex", "-1");
+      select.addEventListener("change", syncChips);
+      syncChips();
+    }
+
     const markDirty = () => { saved.textContent = ""; };
     select.addEventListener("change", markDirty);
     comment.addEventListener("input", markDirty);
@@ -199,13 +220,13 @@
 
     return el("div", { class: "grade-box" },
       el("div", { class: "grade-row" },
-        el("div", null, el("label", { text: `Your score (out of ${max})` }), select)),
+        el("div", null, el("label", { text: `Your score (out of ${max})` }), select, chips)),
       el("label", { text: "Comment" }),
       comment,
       el("label", { text: "How to improve" }),
       improve,
       settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, comment and tips when she logs in." }) : null,
-      el("div", null, btn, saved),
+      el("div", { class: "save-row" }, btn, saved),
       others.map(g => el("div", { class: "other-grade" },
         el("b", { text: `${names[g.grader_id] || "Other grader"}: ${g.score ?? "–"} / ${max}` }),
         g.comment ? el("div", { text: g.comment }) : null,

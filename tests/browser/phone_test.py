@@ -145,7 +145,7 @@ def dbget():
 
 # ---------------------------------------------------------------
 # 1. Not set up yet (placeholders in config.js)
-go(PLAIN + "index.html")
+go(PLAIN + "index.html", 3)
 check("plain site: shows 'Almost ready' when config.js is not filled in", screen() == "screen-setup", screen())
 shot("01-not-set-up")
 go(PLAIN + "assessment.html")
@@ -159,6 +159,11 @@ js("window.__mock.set(d => { d.settings.allow_retakes = false; })")
 check("login page shows", screen() == "screen-login", screen())
 check("login page fits the phone width", no_overflow())
 shot("02-login")
+click("#pick-grader"); pump(0.2)
+check("login: 'I'm grading' changes the heading", txt("#login-title") == "Log in to grade")
+shot("02b-login-grader")
+click("#pick-candidate"); pump(0.2)
+check("login: back to the candidate heading", txt("#login-title") == "Log in to your assessment")
 fill("#email", "ritika@test.com"); fill("#password", "wrong")
 click("#btn-login"); pump(1)
 check("wrong password shows a message", txt("#login-error") == "Wrong email or password.")
@@ -177,9 +182,17 @@ go(MOCK + "grader.html", 2)
 check("candidate can't open the grader page", view.get_uri().endswith("assessment.html"), view.get_uri())
 go(MOCK + "assessment.html", 2)
 wait_for(visible("screen-welcome"), 10)
+click("#btn-size"); pump(0.3)
+check("Aa opens the text size menu", js("return document.querySelector('.size-menu').classList.contains('open')"))
+shot("03b-text-size-menu", full=False)
 click(".sizes .a4"); pump(0.3)
 check("extra large text works and still fits", js("return getComputedStyle(document.documentElement).fontSize") == "24px" and no_overflow())
+js("document.body.click()"); pump(0.2)
+check("tapping elsewhere closes the size menu", not js("return document.querySelector('.size-menu').classList.contains('open')"))
+shot("03c-extra-large-text", full=False)
 click(".sizes .a2"); pump(0.3)
+
+
 
 # ---------------------------------------------------------------
 # 3. Practice
@@ -201,8 +214,11 @@ shot("06-practice-finished")
 
 # ---------------------------------------------------------------
 # 4. Round 1. Q1: she leaves the site for ~2 s while reading. Q2: weak connection.
-js("window.__mock.set(d => { d.uploadMs = 2500; })")
+js("window.__mock.set(d => { d.uploadMs = 2500; d.failRpc = 1; })")
 click("#btn-real")
+check("connection drop: shows 'Try again' instead of breaking", wait_for(visible("screen-problem"), 8), screen())
+shot("06b-connection-problem")
+click("#btn-problem-retry")
 check("question 1 of 2 shows", wait_for("document.getElementById('q-tag').textContent === 'Question 1 of 2' && " + visible("screen-question"), 8))
 check("question text came from the server", "customer service" in txt("#q-text"))
 shot("07-question-1-reading", full=False)
@@ -414,9 +430,13 @@ check("all done + retakes on: offers to redo the latest round", "redo the latest
 ensure_fake_camera()
 click("#btn-real")
 wait_for("document.getElementById('q-tag').textContent === 'Question 1 of 6'", 8)
+js("window.__mock.set(d => { d.uploadMs = 3000; })")
 click("#btn-start-now"); pump(1)
 check("switch off: question stays visible while recording", js("return !document.getElementById('q-text').classList.contains('hidden')"))
+shot("29-break-off-question-visible", full=False)
 click("#btn-done")
+check("switch off: 'sending' screen shows", wait_for(visible("screen-uploading"), 5))
+pump(0.8); shot("30-sending-screen", full=False)
 check("switch off: no break screen, goes straight to sending and on", wait_for("document.getElementById('q-tag').textContent === 'Question 2 of 6'", 10) and not js("return " + visible("screen-review")))
 cand_errors += errors()
 
@@ -458,6 +478,14 @@ click("#btn-past")
 check("her feedback page loads with 320+ answers", wait_for(visible("screen-past") + " && document.querySelectorAll('.feedback').length >= 320", 20), js("return document.querySelectorAll('.feedback').length"))
 print(f"      (feedback page shown in {time.time() - t0:.1f} s)", flush=True)
 check("big feedback page fits the width", no_overflow())
+cand_errors += errors()
+
+# camera blocked (last, so the test's fake camera doesn't need putting back)
+go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
+js("navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }))")
+click("#btn-start")
+check("camera blocked: explains what to do", wait_for(visible("screen-error"), 5) and len(txt("#error-text")) > 20, txt("#error-text"))
+shot("31-camera-blocked")
 cand_errors += errors()
 
 all_errors = cand_errors + grader_errors

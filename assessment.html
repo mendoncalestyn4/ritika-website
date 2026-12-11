@@ -11,13 +11,16 @@
 </head>
 <body>
 <header>
-  <div class="brand">✈ Cabin Crew <span>Assessment</span></div>
+  <div class="brand"><span class="logo" aria-hidden="true">✈</span><span class="brand-text"><small>Cabin Crew</small>Assessment</span></div>
   <div class="right">
-    <div class="sizes" role="group" aria-label="Text size">
-      <button class="a1" data-size="small"  aria-label="Small text">A</button>
-      <button class="a2" data-size="medium" aria-label="Medium text">A</button>
-      <button class="a3" data-size="large"  aria-label="Large text">A</button>
-      <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+    <div class="size-menu">
+      <button class="icon-btn" id="btn-size" aria-haspopup="true" aria-expanded="false" aria-label="Text size">Aa</button>
+      <div class="sizes" role="group" aria-label="Text size">
+        <button class="a1" data-size="small"  aria-label="Small text">A</button>
+        <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+        <button class="a3" data-size="large"  aria-label="Large text">A</button>
+        <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+      </div>
     </div>
     <button class="link-btn" id="btn-signout">Log out</button>
   </div>
@@ -33,15 +36,15 @@
   <section id="screen-welcome" class="card hidden">
     <h1 id="welcome-title">Welcome 👋</h1>
     <div id="round-note" class="round-note hidden"></div>
-    <ul class="steps">
-      <li>Tap the <b>A</b> buttons at the top to make the text bigger or smaller.</li>
-      <li>You start with a <b>practice question</b>. It isn't marked and isn't sent to anyone.</li>
-      <li>Each question gives you <b>time to read it</b> (a countdown shows how long), then <b>recording starts on its own</b>. You can also start sooner.</li>
-      <li>Once recording starts, <b>the question disappears</b>. Answer by talking to the camera. There's no pause and no re-recording.</li>
-      <li>Tap <b>I'm done</b> when you finish, or recording stops when the time runs out.</li>
-      <li>After each answer you get a <b>break</b>. You can watch your answer back while it sends, then tick when you're ready for the next question.</li>
-    </ul>
-    <p class="muted">When asked, tap <b>Allow</b> so the site can use your camera and microphone.</p>
+    <p class="lead">Here's how it works.</p>
+    <ol class="howto">
+      <li>You start with a <b>practice question</b>. It isn't marked or sent to anyone.</li>
+      <li>Each question gives you <b>time to read it</b>. Recording then starts on its own, or you can start sooner.</li>
+      <li>Once recording starts, <b>the question disappears</b>. Talk to the camera. There's no pause and no re-recording.</li>
+      <li>Tap <b>I'm done</b> when you finish, or recording stops when time runs out.</li>
+      <li>After each answer you get a <b>break</b> to watch it back. Tick when you're ready for the next one.</li>
+    </ol>
+    <p class="muted small">When asked, tap <b>Allow</b> so the site can use your camera and microphone. Tap <b>Aa</b> at the top to change the text size.</p>
     <div id="resume-note" class="notice hidden"></div>
     <button class="btn gold" id="btn-start">Start practice</button>
     <button class="btn outline hidden" id="btn-skip-practice">Skip practice and continue the assessment</button>
@@ -50,6 +53,7 @@
 
   <!-- CAMERA ERROR -->
   <section id="screen-error" class="card hidden">
+    <div class="badge-icon red" aria-hidden="true">📷</div>
     <h2>Camera not available</h2>
     <div class="error" id="error-text"></div>
     <button class="btn" id="btn-retry">Try again</button>
@@ -57,6 +61,7 @@
 
   <!-- CONNECTION / SERVER PROBLEM -->
   <section id="screen-problem" class="card hidden">
+    <div class="badge-icon gold" aria-hidden="true">📶</div>
     <h2 id="problem-title">Connection problem</h2>
     <div class="error" id="problem-text"></div>
     <button class="btn" id="btn-problem-retry">Try again</button>
@@ -65,7 +70,10 @@
 
   <!-- QUESTION -->
   <section id="screen-question" class="card hidden">
-    <span class="tag" id="q-tag">Question 1</span>
+    <div class="q-top">
+      <span class="tag" id="q-tag">Question 1</span>
+      <span class="tag" id="q-phase">Reading time</span>
+    </div>
     <div class="question" id="q-text"></div>
     <div class="question muted hidden" id="q-hidden-note">The question is hidden while you answer.</div>
 
@@ -94,7 +102,8 @@
 
   <!-- AFTER PRACTICE -->
   <section id="screen-practice-done" class="card hidden">
-    <h2>Practice finished ✅</h2>
+    <div class="badge-icon" aria-hidden="true">✓</div>
+    <h2>Practice finished</h2>
     <p>Here's your practice answer. Check you can see and hear yourself clearly.</p>
     <video id="practice-video" class="player" controls playsinline></video>
     <div class="meta" id="practice-meta"></div>
@@ -104,7 +113,8 @@
 
   <!-- BREATHER AFTER EACH QUESTION -->
   <section id="screen-review" class="card hidden">
-    <span class="tag" id="rv-tag">Question 1 done</span>
+    <div class="badge-icon" aria-hidden="true">✓</div>
+    <span class="tag ok" id="rv-tag">Question 1 done</span>
     <h2>Take a breather</h2>
     <p id="rv-intro">Watch your answer back if you like. Take as long as you need.</p>
     <video id="rv-video" class="player" controls playsinline></video>
@@ -117,14 +127,16 @@
 
   <!-- UPLOADING -->
   <section id="screen-uploading" class="card hidden">
-    <h2>Sending your answer…</h2>
-    <p>Please keep this page open.</p>
+    <div class="spinner" aria-hidden="true"></div>
+    <h2 class="center">Sending your answer…</h2>
+    <p class="center muted">Please keep this page open.</p>
     <div class="bar up" id="up-bar"><div id="up-fill"></div></div>
     <p class="muted small" id="up-text">Starting…</p>
   </section>
 
   <!-- UPLOAD FAILED -->
   <section id="screen-upload-failed" class="card hidden">
+    <div class="badge-icon gold" aria-hidden="true">!</div>
     <h2>Your answer didn't send</h2>
     <div class="error" id="upfail-text"></div>
     <p>Your video is still on this phone. You can:</p>
@@ -136,7 +148,8 @@
 
   <!-- FINISHED -->
   <section id="screen-finished" class="hidden">
-    <div class="card">
+    <div class="card center">
+      <div class="badge-icon gold" aria-hidden="true">🏆</div>
       <h1 id="finish-title">All done! 🎉</h1>
       <p>Thank you. Your answers have been sent to the graders. Their feedback will show under <b>See my answers and feedback</b> once they've reviewed them.</p>
       <div id="finish-warn" class="notice hidden"></div>
@@ -155,7 +168,8 @@
   <!-- PAST ANSWERS (only if the owner switches it on) -->
   <section id="screen-past" class="hidden">
     <div class="card">
-      <h1>My answers</h1>
+      <h1>My answers and feedback</h1>
+      <p class="muted">Each answer shows the score, comment and tip from the people marking you.</p>
       <div id="past-list"></div>
       <button class="btn outline" id="btn-past-back">Back</button>
     </div>

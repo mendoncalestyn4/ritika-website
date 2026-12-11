@@ -189,6 +189,8 @@
       $("prep-controls").classList.remove("hidden");
       $("rec-controls").classList.add("hidden");
       $("rec-badge").classList.add("hidden");
+      $("q-phase").textContent = "Reading time";
+      $("q-phase").className = "tag";
 
       const answerSeconds = Number(q.answer_seconds) || 60;
       let prepLeft = Number(q.prep_seconds) || 0;
@@ -202,6 +204,8 @@
         $("prep-controls").classList.add("hidden");
         $("rec-controls").classList.remove("hidden");
         $("rec-badge").classList.remove("hidden");
+        $("q-phase").textContent = "● Recording";
+        $("q-phase").className = "tag rec";
         // The question goes away once she starts answering (owner's switch).
         if (settings.hide_question_while_answering !== false) {
           $("q-text").classList.add("hidden");
@@ -436,9 +440,11 @@
       $("rv-ready-text").textContent = last ? "I'm ready to finish" : "I'm ready for the next question";
       $("btn-rv-next").textContent = last ? "Finish" : "Next question";
       const box = $("rv-ready"), btn = $("btn-rv-next");
+      const tickLabel = box.closest("label");
       box.checked = false;
       btn.disabled = true;
-      box.onchange = () => { btn.disabled = !box.checked; };
+      tickLabel.classList.remove("checked");
+      box.onchange = () => { btn.disabled = !box.checked; tickLabel.classList.toggle("checked", box.checked); };
       btn.onclick = () => {
         if (!box.checked) return;
         btn.onclick = null;

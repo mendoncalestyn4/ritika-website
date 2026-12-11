@@ -62,6 +62,14 @@
   }
   function setupTextSizes() {
     document.querySelectorAll(".sizes button").forEach(b => b.addEventListener("click", () => setSize(b.dataset.size)));
+    const menu = document.querySelector(".size-menu");
+    const toggle = document.getElementById("btn-size");
+    if (menu && toggle) {
+      const setOpen = open => { menu.classList.toggle("open", open); toggle.setAttribute("aria-expanded", open ? "true" : "false"); };
+      toggle.addEventListener("click", e => { e.stopPropagation(); setOpen(!menu.classList.contains("open")); });
+      document.addEventListener("click", e => { if (!menu.contains(e.target)) setOpen(false); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape") setOpen(false); });
+    }
     let saved = "medium";
     try { saved = localStorage.getItem("fontSize") || "medium"; } catch (e) { /* ignore */ }
     setSize(saved);
