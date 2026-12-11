@@ -121,6 +121,12 @@ alter table public.answers   add column if not exists options text[];
 alter table public.answers   add column if not exists chosen_option int;
 alter table public.answers   add column if not exists correct_option int;
 alter table public.answers   add column if not exists is_correct boolean;
+-- A video answer is capped at 4 minutes so the file stays under the 50 MB
+-- upload limit. (not valid: older rows are left as they are.)
+do $$ begin
+  alter table public.questions add constraint questions_video_time_ok
+    check (kind = 'mcq' or is_practice or answer_seconds <= 240) not valid;
+exception when duplicate_object then null; end $$;
 do $$ begin
   alter table public.questions add constraint questions_kind_ok check (kind in ('video', 'mcq'));
 exception when duplicate_object then null; end $$;
@@ -477,7 +483,7 @@ begin
   if p_video_path is not null then
     -- The file must be in her own folder for this attempt and answer,
     -- and it must really have been uploaded.
-    if p_video_path not like (uid::text || '/' || a.id::text || '/' || ans.id::text || '.%') then
+    if p_video_path !~ ('^' || uid::text || '/' || a.id::text || '/' || ans.id::text || '(-[0-9]+)?\.(mp4|webm)$') then
       raise exception 'Wrong video path' using errcode = '22023';
     end if;
     if not exists (select 1 from storage.objects o
@@ -537,8 +543,8 @@ begin
     raise exception 'Only graders can add questions.' using errcode = '42501';
   end if;
   if p_prep_seconds is null or p_prep_seconds not between 0 and 600
-     or p_answer_seconds is null or p_answer_seconds not between 5 and 1800 then
-    raise exception 'Reading time must be 0 to 600 seconds and answer time 5 to 1800 seconds.' using errcode = '22023';
+     or p_answer_seconds is null or p_answer_seconds not between 5 and 240 then
+    raise exception 'Reading time must be 0 to 600 seconds and answer time 5 to 240 seconds.' using errcode = '22023';
   end if;
   if coalesce(array_length(p_texts, 1), 0) > 20 then
     raise exception 'Add at most 20 questions at a time.' using errcode = '22023';
@@ -688,9 +694,9 @@ begin
     raise exception 'Only graders can add questions.' using errcode = '42501';
   end if;
   if p_prep_seconds is null or p_prep_seconds not between 0 and 600
-     or p_answer_seconds is null or p_answer_seconds not between 5 and 1800
-     or p_mcq_seconds is null or p_mcq_seconds not between 5 and 1800 then
-    raise exception 'Reading time must be 0 to 600 seconds and answer times 5 to 1800 seconds.' using errcode = '22023';
+     or p_answer_seconds is null or p_answer_seconds not between 5 and 240
+     or p_mcq_seconds is null or p_mcq_seconds not between 5 and 600 then
+    raise exception 'Times must be: reading 0 to 600 seconds, video answer 5 to 240 seconds, multiple choice 5 to 600 seconds.' using errcode = '22023';
   end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' then
     raise exception 'Type at least one question.' using errcode = '22023';
@@ -765,6 +771,36 @@ begin
   update public.questions set options = opts, correct_option = p_correct where id = p_id;
 end $$;
 
+-- Used by the video storage rules (step 2): a file may only be added for
+-- an attempt of hers that isn't finished, named after a question of that
+-- attempt that she hasn't sent yet: <her id>/<attempt id>/<answer id>-<time>.mp4
+create or replace function public.video_upload_allowed(p_name text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select public.is_candidate() and exists (
+    select 1 from public.attempts a
+      join public.answers x on x.attempt_id = a.id
+     where a.candidate_id = auth.uid()
+       and a.finished_at is null
+       and x.submitted_at is null
+       and p_name ~ ('^' || auth.uid()::text || '/' || a.id::text || '/' || x.id::text || '(-[0-9]+)?\.(mp4|webm)$'))
+$$;
+
+-- A score can't be above the top score in settings.
+create or replace function public.check_score()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.score is not null and new.score > coalesce((select score_max from public.settings where id = 1), 10) then
+    raise exception 'That score is above the top score.' using errcode = '22023';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.check_score() from public, anon, authenticated;
+drop trigger if exists grades_score_ok on public.grades;
+create trigger grades_score_ok before insert or update of score on public.grades
+  for each row execute function public.check_score();
+
 -- ---------------------------------------------------------------------
 -- 5. Owner-only helper: give an account its role.
 --    Only works from this SQL Editor, never from the website.
@@ -800,6 +836,7 @@ revoke all on function public.my_role(), public.is_grader(), public.is_candidate
   public.update_question(bigint, text, boolean), public.pending_round(uuid), public.my_status(),
   public.submit_mcq(uuid, int, numeric, boolean), public.check_mcq(text[], int),
   public.add_round(jsonb, int, int, int), public.update_mcq(bigint, text[], int),
+  public.video_upload_allowed(text),
   public.assign_role(text, text, text)
   from public, anon, authenticated;
 
@@ -810,7 +847,7 @@ grant execute on function public.my_role(), public.is_grader(), public.is_candid
   public.note_away(uuid, int, numeric), public.add_question_round(text[], int, int),
   public.update_question(bigint, text, boolean), public.my_status(),
   public.submit_mcq(uuid, int, numeric, boolean), public.add_round(jsonb, int, int, int),
-  public.update_mcq(bigint, text[], int)
+  public.update_mcq(bigint, text[], int), public.video_upload_allowed(text)
   to authenticated;
 -- assign_role, pending_round and check_mcq: no grant, so the website can't call them.
 

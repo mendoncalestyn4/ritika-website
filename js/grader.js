@@ -248,7 +248,7 @@
   window.addEventListener("popstate", () => {
     const id = location.hash.slice(1);
     if (id === "questions") loadQuestions();
-    else if (id) openAttempt(id); else { currentAttempt = null; loadList(); }
+    else if (/^[0-9a-f-]{36}$/i.test(id)) openAttempt(id); else { currentAttempt = null; loadList(); }
   });
 
   /* ---------- questions ---------- */
@@ -341,7 +341,7 @@
           ta, editor.node)));
     }
     timeOptions($("new-prep"), 0, 300, 10, draft.prep ?? 140);
-    timeOptions($("new-answer"), 30, 300, 10, draft.answer ?? 80);
+    timeOptions($("new-answer"), 30, 240, 10, Math.min(draft.answer ?? 80, 240));
     timeOptions($("new-mcq"), 10, 180, 5, draft.mcq ?? 60);
     ["new-prep", "new-answer", "new-mcq"].forEach(id => $(id).addEventListener("change", saveDraft));
   }

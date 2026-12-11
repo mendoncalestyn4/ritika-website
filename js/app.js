@@ -117,10 +117,10 @@
   }
 
   /* A marked multiple-choice answer: every option, with the one she
-     picked and the right one shown. who is "You" (her page) or "Her". */
-  function mcqResult(a, who) {
+     picked and (if showRight) the right one shown. who is "You" or "She". */
+  function mcqResult(a, who, showRight = true) {
     const opts = a.options || [];
-    const picked = a.chosen_option, right = a.correct_option;
+    const picked = a.chosen_option, right = showRight ? a.correct_option : null;
     const verdict = picked === null || picked === undefined
       ? el("span", { class: "tag warn", text: "No answer: time ran out" })
       : a.is_correct ? el("span", { class: "tag ok", text: "✅ Right" })

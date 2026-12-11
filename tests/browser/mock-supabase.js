@@ -386,8 +386,10 @@
     draw(); setInterval(draw, 100);
     return c.captureStream ? c.captureStream(10) : { getTracks: () => [], active: true };
   }
-  if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { value: {}, configurable: true });
-  navigator.mediaDevices.getUserMedia = async () => { await later(); return fakeStream(); };
+  // Our own camera object, so this test browser can't swap its real one back in.
+  const fakeDevices = { getUserMedia: async () => { await later(); return fakeStream(); } };
+  try { Object.defineProperty(navigator, "mediaDevices", { get: () => fakeDevices, configurable: true }); }
+  catch (e) { navigator.mediaDevices.getUserMedia = fakeDevices.getUserMedia; }
   window.MediaRecorder = class {
     constructor(stream, opts) { this.mimeType = (opts && opts.mimeType) || "video/mp4"; this.state = "inactive"; this.opts = opts; }
     static isTypeSupported(t) { return /^video\/mp4/.test(t); }

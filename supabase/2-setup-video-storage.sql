@@ -9,7 +9,7 @@
 --  after they log in. Videos are kept for good: nobody can delete them
 --  from the site.
 --
---  Files are saved as:  <candidate id>/<attempt id>/<answer id>.mp4
+--  Files are saved as:  <candidate id>/<attempt id>/<answer id>-<time>.mp4
 -- =====================================================================
 
 -- 50 MB per video (the most the free plan allows), video files only.
@@ -29,11 +29,7 @@ create policy "answers: candidate uploads own" on storage.objects
     bucket_id = 'answers'
     and public.is_candidate()
     and (storage.foldername(name))[1] = (select auth.uid())::text
-    and exists (
-      select 1 from public.attempts a
-       where a.id::text = (storage.foldername(name))[2]
-         and a.candidate_id = (select auth.uid())
-         and a.finished_at is null)
+    and public.video_upload_allowed(name)
   );
 
 -- Graders: may watch every video.

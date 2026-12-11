@@ -178,7 +178,7 @@
   /* ---------- one question: reading countdown → record → result ---------- */
   let tick = null;
   function runQuestion(q, label, isPractice) {
-    return new Promise(resolve => {
+    return new Promise((resolve, fail) => {
       show("question");
       $("q-tag").textContent = label;
       $("q-tag").classList.toggle("practice", isPractice);
@@ -215,12 +215,35 @@
         const mimeType = pickMimeType();
         const opts = { videoBitsPerSecond: cfg.VIDEO_BITS_PER_SECOND || 1200000, audioBitsPerSecond: 64000 };
         if (mimeType) opts.mimeType = mimeType;
+        const makeRecorder = () => {
+          try { return new MediaRecorder(stream, opts); }
+          catch (e) { return new MediaRecorder(stream, mimeType ? { mimeType } : undefined); }
+        };
         let rec;
-        try { rec = new MediaRecorder(stream, opts); }
-        catch (e) { rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined); }
+        try {
+          if (!stream || !stream.active) throw new Error("camera stopped");
+          rec = makeRecorder();
+          rec.start(1000);
+        } catch (e) {
+          // The camera can stop if she switched app during reading time
+          // (mostly on iPhone). Turn it back on once and try again.
+          stopCamera();
+          getCamera().then(() => {
+            if (rec && rec.state === "recording") return;
+            startRecording();
+          }, err => fail(new Error(cameraErrorText(err))));
+          return;
+        }
         const chunks = [];
-        rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+        let bytes = 0;
+        const MAX_BYTES = 45 * 1048576;  // stay under the 50 MB upload limit
+        rec.ondataavailable = e => {
+          if (e.data && e.data.size) { chunks.push(e.data); bytes += e.data.size; }
+          if (bytes > MAX_BYTES && !stopped) { timedOut = true; stop(); }
+        };
+        rec.onerror = () => { if (!stopped) stop(); };  // keep what was recorded
         const startedAt = performance.now();
+        const stamp = Date.now();
         let stopped = false;
         let timedOut = false;
 
@@ -229,12 +252,13 @@
           stopped = true;
           clearInterval(tick);
           $("btn-done").onclick = null;
-          rec.stop();
+          try { rec.stop(); } catch (e) { rec.onstop && rec.onstop(); }
         };
         rec.onstop = () => {
           const taken = (performance.now() - startedAt) / 1000;
           const blob = new Blob(chunks, { type: rec.mimeType || mimeType || "video/webm" });
           resolve({
+            stamp,
             limit: answerSeconds,
             taken: Math.min(taken, answerSeconds),
             timedOut,
@@ -242,8 +266,6 @@
             url: URL.createObjectURL(blob)
           });
         };
-        rec.start(1000);
-
         const update = () => {
           const left = answerSeconds - (performance.now() - startedAt) / 1000;
           $("timer").textContent = fmtTime(left);
@@ -367,7 +389,9 @@
   function answerPaths(attemptId, q, result) {
     const type = videoType(result.blob);
     const ext = type === "video/mp4" ? "mp4" : "webm";
-    return { type, ext, path: `${me.session.user.id}/${attemptId}/${q.answer_id}.${ext}` };
+    // Each recording gets its own name, so a new take after a reload never
+    // gets mixed up with an older upload of the same question.
+    return { type, ext, path: `${me.session.user.id}/${attemptId}/${q.answer_id}-${result.stamp}.${ext}` };
   }
   /* ---------- one multiple-choice question: tap an answer, submit ---------- */
   const LETTERS = "ABCDEF";
@@ -506,11 +530,19 @@
   }
 
   /* ---------- the flow ---------- */
+  let running = false;  // stops a double tap starting things twice
   async function startPractice() {
+    if (running) return;
+    running = true;
+    try { await practiceOnce(); } finally { running = false; }
+  }
+  async function practiceOnce() {
     $("btn-retry").onclick = startPractice;
     try { await getCamera(); }
     catch (err) { $("error-text").textContent = cameraErrorText(err); show("error"); return; }
-    const r = await runQuestion(practice, "Practice question", true);
+    let r;
+    try { r = await runQuestion(practice, "Practice question", true); }
+    catch (err) { $("error-text").textContent = err.message || String(err); show("error"); return; }
     const old = $("practice-video").src;
     if (old && old.startsWith("blob:")) URL.revokeObjectURL(old);
     $("practice-video").src = r.url;
@@ -524,8 +556,13 @@
   }
 
   async function startReal() {
+    if (running) return;
+    running = true;
+    try { await realOnce(); } finally { running = false; }
+  }
+  async function realOnce() {
     // Ask for the camera first, unless what's left of this round is all multiple choice.
-    if (!(lastStatus && lastStatus.videos === 0)) {
+    if (!(lastStatus && lastStatus.round && lastStatus.videos === 0)) {
       try { await getCamera(); }
       catch (err) {
         $("error-text").textContent = cameraErrorText(err);
@@ -617,7 +654,9 @@
             el("span", { class: "tag", text: `Question ${x.number}` }),
             el("div", { class: "question", text: x.question_text }));
           if (x.kind === "mcq") {
-            box.appendChild(App.mcqResult(x, "You"));
+            // With retakes on she could get the same round again, so the
+            // right option isn't shown, only whether she got it right.
+            box.appendChild(App.mcqResult(x, "You", !settings.allow_retakes));
           } else if (settings.candidate_can_rewatch) {
             box.appendChild(urls[x.video_path]
               ? el("video", { class: "player", controls: true, playsinline: true, preload: "metadata", src: urls[x.video_path] })

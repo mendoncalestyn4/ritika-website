@@ -31,6 +31,6 @@ A small website for a mock cabin crew video assessment, taken on a phone.
 - "Left the site" is measured by her phone, so it's a strong hint, not proof.
 
 ## Tests (for developers)
-- `tests/db/run.sh`: runs the setup scripts twice and 110 security and logic checks on a local PostgreSQL.
-- `tests/db/stress.sh`: 150 rounds added by 6 sessions at once, 40 rounds in a row, repeated taps fired at the same time.
-- `tests/browser/phone_test.py`: clicks through every page at iPhone size (390 × 844) in WebKit with a fake Supabase and camera, and saves screenshots. 111 checks.
+- `tests/db/run.sh`: runs the setup scripts twice and 172 security and logic checks on a local PostgreSQL.
+- `tests/db/stress.sh`: 150 rounds added by 6 sessions at once, 40 rounds in a row, repeated taps fired at the same time, and 40 mixed multiple-choice rounds. 23 checks.
+- `tests/browser/phone_test.py`: clicks through every page at iPhone size (390 × 844) in WebKit with a fake Supabase and camera, and saves screenshots. 142 checks.

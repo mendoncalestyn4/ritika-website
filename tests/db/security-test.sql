@@ -85,6 +85,10 @@ select test.check('cand: next_question on fake attempt blocked', test.try($q$sel
 
 -- uploads
 select test.check('cand: upload into own folder', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/%s.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'ok');
+select test.check('cand: second take gets its own file name', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/%s-1765400000000.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'ok');
+select test.check('cand: made-up file name blocked', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/whatever.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1')), 'blocked');
+select test.check('cand: file for a question not shown yet blocked', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/%s.mp4')$q$, '11111111-1111-1111-1111-111111111111', :'a1', gen_random_uuid())), 'blocked');
+select test.check('cand: odd file type blocked', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '%s/%s/%s.exe')$q$, '11111111-1111-1111-1111-111111111111', :'a1', :'ans1')), 'blocked');
 select test.check('cand: upload into someone else''s folder', test.try(format($q$insert into storage.objects (bucket_id, name) values ('answers', '22222222-2222-2222-2222-222222222222/%s/x.mp4')$q$, :'a1')), 'blocked');
 select test.check('cand: upload for made-up attempt', test.try($q$insert into storage.objects (bucket_id, name) values ('answers', '11111111-1111-1111-1111-111111111111/' || gen_random_uuid() || '/x.mp4')$q$), 'blocked');
 select test.check('cand: cannot see videos (rewatch off)', test.val('select count(*) from storage.objects'), '0');
@@ -128,9 +132,11 @@ set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 select test.check('g1: reads all questions', test.val('select count(*) from public.questions'), '3');
 select test.check('g1: reads all answers', test.val('select count(*) from public.answers'), '2');
 select test.check('g1: reads all profiles', test.val('select count(*) from public.profiles'), '3');
-select test.check('g1: sees the video', test.val('select count(*) from storage.objects'), '1');
+select test.check('g1: sees both videos', test.val('select count(*) from storage.objects'), '2');
 select test.check('g1: adds own grade', test.try(format($q$insert into public.grades (answer_id, score, comment, improvement) values ('%s', 8, 'Good', 'Smile more')$q$, :'ans1')), 'ok');
 select test.check('g1: cannot call my_status', test.try('select public.my_status()'), 'blocked');
+select test.check('g1: score above the top score refused', test.try(format($q$insert into public.grades (answer_id, score) values ('%s', 11)$q$, :'ans2')), 'blocked');
+select test.check('g1: video answer over 4 minutes refused', test.try($q$select public.add_round('[{"kind":"video","text":"too long"}]'::jsonb, 140, 300)$q$), 'blocked');
 select test.check('g1: cannot grade as g2', test.try(format($q$insert into public.grades (answer_id, grader_id, score) values ('%s', '33333333-3333-3333-3333-333333333333', 1)$q$, :'ans2')), 'blocked');
 select test.check('g1: cannot take the assessment', test.try('select public.start_attempt()'), 'blocked');
 select test.check('g1: cannot submit answers', test.try(format($q$select public.submit_answer('%s', 1, false, null, null)$q$, :'ans1')), 'blocked');
@@ -142,7 +148,7 @@ select test.check('g1: cannot edit questions directly', test.val($q$with u as (u
 select test.check('g1: cannot clear a video from an answer', test.try(format($q$update public.answers set video_path = null where id = '%s'$q$, :'ans1')), 'blocked');
 select test.check('g1: cannot delete videos', test.val($q$with d as (delete from storage.objects returning 1) select count(*) from d$q$), '0');
 select test.check('g1: cannot replace videos', test.val($q$with u as (update storage.objects set name = name returning 1) select count(*) from u$q$), '0');
-select test.check('g1: video still there', test.val('select count(*) from storage.objects'), '1');
+select test.check('g1: videos still there', test.val('select count(*) from storage.objects'), '2');
 reset role;
 
 -- ---------------- grader 2 ----------------
@@ -160,7 +166,7 @@ set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 select test.check('cand+switches: reads own answers', test.val('select count(*) from public.answers'), '2');
 select test.check('cand+switches: reads own grades', test.val('select count(*) from public.grades'), '1');
 select test.check('cand+switches: reads improvement tip', test.val('select improvement from public.grades'), 'Smile more');
-select test.check('cand+switches: sees own video', test.val('select count(*) from storage.objects'), '1');
+select test.check('cand+switches: sees own videos', test.val('select count(*) from storage.objects'), '2');
 select test.check('cand+switches: still cannot list questions', test.val('select count(*) from public.questions'), '0');
 reset role;
 
