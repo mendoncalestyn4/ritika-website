@@ -139,6 +139,11 @@
     <div class="meta" id="rv-meta"></div>
     <div class="bar up"><div id="rv-fill"></div></div>
     <p class="muted small" id="rv-status">Sending your answer…</p>
+    <div class="self-score" id="rv-self">
+      <p class="self-q" id="rv-self-label">How would you score that answer? <span class="muted">(optional)</span></p>
+      <div class="score-chips" id="rv-self-chips" role="group" aria-labelledby="rv-self-label"></div>
+      <p class="muted small" id="rv-self-msg">Score yourself honestly. Later you can compare it with the graders' marks.</p>
+    </div>
     <label class="tick"><input type="checkbox" id="rv-ready"> <span id="rv-ready-text">I'm ready for the next question</span></label>
     <button class="btn gold" id="btn-rv-next" disabled>Next question</button>
   </section>
@@ -187,7 +192,7 @@
   <section id="screen-past" class="hidden">
     <div class="card">
       <h1>My answers and feedback</h1>
-      <p class="muted">Each answer shows the score, comment and tip from the people marking you.</p>
+      <p class="muted">Each answer shows the score, skill ratings, comment and tip from the people marking you.</p>
       <div id="past-list"></div>
       <button class="btn outline" id="btn-past-back">Back</button>
     </div>
@@ -197,6 +202,7 @@
 <script src="config.js"></script>
 <script src="vendor/supabase-2.120.0.js"></script>
 <script src="js/app.js"></script>
+<script src="js/progress.js"></script>
 <script src="js/assessment.js"></script>
 </body>
 </html>

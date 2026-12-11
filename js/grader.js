@@ -40,9 +40,12 @@
     try {
       const [attempts, answers, grades] = await Promise.all([
         q(() => App.sb().from("attempts").select("id, candidate_id, round, started_at, finished_at").order("started_at", { ascending: false })),
-        q(() => App.sb().from("answers").select("id, attempt_id, submitted_at, away_count")),
-        q(() => App.sb().from("grades").select("answer_id, grader_id"))
+        q(() => App.sb().from("answers").select("id, attempt_id, submitted_at, away_count, kind, self_score, is_correct")),
+        q(() => App.sb().from("grades").select("answer_id, grader_id, score, skills"))
       ]);
+      App.put($("progress-slot"), attempts.length
+        ? Progress.card(Progress.compute(attempts, answers, grades), settings.score_max || 10, { reportLink: true })
+        : document.createTextNode(""));
       const box = $("attempt-list");
       box.replaceChildren();
       if (!attempts.length) {
@@ -88,7 +91,7 @@
       const urls = await signVideos(answers);
 
       $("attempt-title").textContent = `${names[attempt.candidate_id] || "Candidate"}${attempt.round ? " · Round " + attempt.round : ""} · ${fmtDate(attempt.started_at)}`;
-      $("attempt-meta").replaceChildren(
+      App.put($("attempt-meta"), 
         el("span", { class: attempt.finished_at ? "tag ok" : "tag warn", text: attempt.finished_at ? `Finished ${fmtDate(attempt.finished_at)}` : "Not finished yet" }),
         el("span", null, "Answers: ", el("b", { text: String(answers.filter(a => a.submitted_at).length) })),
         mcqScore(answers));
@@ -150,7 +153,9 @@
         el("span", { text: a.timed_out ? "⏱ Ran out of time" : a.kind === "mcq" ? "Answered in time" : "✅ Finished early" }),
         el("span", { title: "From when the question appeared (including reading time and sending the video) to when the answer was saved, by the server's clock" },
           "Question open → saved: ", el("b", { text: fmtTime(serverSecs) })),
-        a.times_shown > 1 ? el("span", { class: "tag warn", text: `Page reloaded: question shown ${a.times_shown} times` }) : null));
+        a.times_shown > 1 ? el("span", { class: "tag warn", text: `Page reloaded: question shown ${a.times_shown} times` }) : null,
+        a.kind !== "mcq" ? el("span", { title: "She picked this on the break screen, before seeing any marks" },
+          "Her own score: ", el("b", { text: a.self_score === null || a.self_score === undefined ? "not given" : `${a.self_score} / ${settings.score_max || 10}` })) : null));
       if (a.kind === "mcq") card.appendChild(el("p", { class: "muted small", text: "Marked automatically. A score and comment are optional here." }));
       card.appendChild(gradeBox(a, grades));
     }
@@ -202,6 +207,30 @@
       syncChips();
     }
 
+    /* Five skills, 1 to 5 each (video answers only). Tap again to clear. */
+    const skills = Object.assign({}, mine.skills || {});
+    let skillBox = null;
+    if (a.kind !== "mcq") {
+      skillBox = el("div", { class: "skill-rate" },
+        el("label", { text: "Skills, 1 to 5 (optional)" }),
+        Progress.SKILLS.map(([k, name]) => {
+          const row = el("div", { class: "skill-pick", role: "group", "aria-label": name },
+            el("span", { class: "skill-name", text: name }));
+          const sync = () => row.querySelectorAll(".skill-chip").forEach(c => {
+            const on = Number(c.dataset.v) === skills[k];
+            c.classList.toggle("on", on);
+            c.setAttribute("aria-pressed", on ? "true" : "false");
+          });
+          for (let v = 1; v <= 5; v++) {
+            row.appendChild(el("button", { type: "button", class: "skill-chip", "data-v": String(v), text: String(v),
+              "aria-label": `${name}: ${v} out of 5`,
+              onclick: () => { if (skills[k] === v) delete skills[k]; else skills[k] = v; sync(); markDirty(); } }));
+          }
+          sync();
+          return row;
+        }));
+    }
+
     const markDirty = () => { saved.textContent = ""; };
     select.addEventListener("change", markDirty);
     comment.addEventListener("input", markDirty);
@@ -217,6 +246,7 @@
           score: select.value === "" ? null : Number(select.value),
           comment: comment.value.trim(),
           improvement: improve.value.trim(),
+          skills,
           updated_at: new Date().toISOString()
         }, { onConflict: "answer_id,grader_id" }));
         saved.textContent = "Saved ✓";
@@ -230,14 +260,16 @@
     return el("div", { class: "grade-box" },
       el("div", { class: "grade-row" },
         el("div", null, el("label", { text: `Your score (out of ${max})` }), select, chips)),
+      skillBox,
       el("label", { text: "Comment" }),
       comment,
       el("label", { text: "How to improve" }),
       improve,
-      settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, comment and tips when she logs in." }) : null,
+      settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, skill ratings, comment and tips when she logs in." }) : null,
       el("div", { class: "save-row" }, btn, saved),
       others.map(g => el("div", { class: "other-grade" },
         el("b", { text: `${names[g.grader_id] || "Other grader"}: ${g.score ?? "–"} / ${max}` }),
+        Progress.skillsText(g.skills) ? el("div", { class: "muted small", text: Progress.skillsText(g.skills) }) : null,
         g.comment ? el("div", { text: g.comment }) : null,
         g.improvement ? el("div", null, el("i", { text: "To improve: " }), g.improvement) : null)));
   }
@@ -412,7 +444,7 @@
     const item = el("div", { class: "q-item" + (x.active ? "" : " off") });
     const isMcq = x.kind === "mcq";
     const view = () => {
-      item.replaceChildren(
+      App.put(item,
         el("div", { class: "q-text" }, el("b", { text: `${n}. ` }), x.text,
           isMcq ? el("span", { class: "tag mcq inline", text: "Multiple choice" }) : null),
         isMcq ? el("ol", { class: "mcq-list small-list" }, (x.options || []).map((o, i) =>
@@ -430,7 +462,7 @@
       ta.value = x.text;
       const msg = el("span", { class: "muted small" });
       const editor = isMcq ? optionEditor(`edit-right-${x.id}`, x.options, x.correct_option, () => {}) : null;
-      item.replaceChildren(ta, editor ? editor.node : null, el("div", { class: "q-actions" },
+      App.put(item, ta, editor ? editor.node : null, el("div", { class: "q-actions" },
         el("button", { class: "btn small-btn", text: "Save", onclick: async e => {
           let tidy = null;
           if (editor) {

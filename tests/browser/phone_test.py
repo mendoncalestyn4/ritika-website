@@ -79,7 +79,10 @@ def wait_for(code, timeout=30):
         pump(0.2)
     return False
 
+BAD_WORDS = []
 def shot(name, full=True):
+    bad = js("const t = document.body.innerText; const m = t.match(/\\b(null|undefined|NaN|\\[object Object\\])\\b/); return m ? m[0] + ' near: ' + t.slice(Math.max(0, m.index - 40), m.index + 20).replace(/\\s+/g, ' ') : ''")
+    if bad: BAD_WORDS.append(name + ": " + bad)
     box = {}
     def done(v, res):
         box["s"] = v.get_snapshot_finish(res)
@@ -116,6 +119,9 @@ def no_overflow():
 
 def visible(sec_id):
     return f"!document.getElementById('{sec_id}').classList.contains('hidden')"
+
+def visible_now(el_id):
+    return js(f"const e=document.getElementById('{el_id}'); return !!e && !e.classList.contains('hidden') && e.offsetParent !== null")
 
 def txt(sel):
     return js(f"const e=document.querySelector({json.dumps(sel)}); return e ? e.textContent : ''") or ""
@@ -237,6 +243,12 @@ shot("09-break-screen-sending")
 check("break screen says when it's sent", wait_for("/sent ✅/.test(document.getElementById('rv-status').textContent)", 15), txt("#rv-status"))
 pump(2)
 check("she can stay on the break as long as she likes", js("return " + visible("screen-review")))
+check("break screen asks her to score herself, 0 to 10", js("return document.querySelectorAll('#rv-self-chips .score-chip').length") == 11 and visible_now("rv-self"))
+js("document.querySelector('#rv-self-chips .score-chip[data-v=\"5\"]').click()"); pump(0.3)
+js("document.querySelector('#rv-self-chips .score-chip[data-v=\"7\"]').click()")
+check("her own score saves", wait_for("/gave yourself 7 out of 10/.test(document.getElementById('rv-self-msg').textContent)", 5), txt("#rv-self-msg"))
+check("only the last pick is kept", [a.get("self_score") for a in dbget()["answers"] if a.get("self_score") is not None] == [7], [a.get("self_score") for a in dbget()["answers"]])
+shot("40-break-screen-own-score")
 js("const b=document.getElementById('rv-ready'); b.checked=true; b.dispatchEvent(new Event('change'));")
 check("ticking unlocks Next", not js("return document.getElementById('btn-rv-next').disabled"))
 shot("10-break-screen-ready")
@@ -246,6 +258,7 @@ js("window.__mock.set(d => { d.failUploads = 99; d.uploadMs = 400; })")
 click("#btn-start-now"); pump(1.2); click("#btn-done")
 wait_for(visible("screen-review"), 6)
 check("last question: button says Finish", txt("#btn-rv-next") == "Finish")
+check("next break screen starts with no score picked", js("return document.querySelectorAll('#rv-self-chips .score-chip.on').length") == 0)
 check("weak connection: it retries on its own during the break", wait_for("/Trying again/.test(document.getElementById('rv-status').textContent)", 10))
 check("break screen says it didn't send yet", wait_for("/didn't send yet/.test(document.getElementById('rv-status').textContent)", 40), txt("#rv-status"))
 shot("11-break-screen-not-sent")
@@ -292,12 +305,38 @@ check("away note on answer 1: once, about 2 seconds", "Left the site once" in t 
 check("each answer has a video player", js("return document.querySelectorAll('#answer-list video').length") == 2)
 check("question, time taken and time limit shown", all(k in t for k in ["customer service", "Time taken", "Time limit"]))
 check("grade box has comment and 'how to improve'", js("return document.querySelectorAll('.grade-box textarea').length") == 4)
+check("grader sees her own score on the answer", "Her own score: 7 / 10" in t and "Her own score: not given" in t, t[:600])
+check("grade box has five skills to rate, 1 to 5", js("return document.querySelector('.grade-box').querySelectorAll('.skill-pick').length") == 5 and js("return document.querySelector('.grade-box').querySelectorAll('.skill-chip').length") == 25)
 shot("16-grader-attempt-away-note")
 js("""const b=document.querySelector('.grade-box'); const s=b.querySelector('select'); s.value='8'; s.dispatchEvent(new Event('change'));
 const t=b.querySelectorAll('textarea'); t[0].value='Clear and calm. Good eye contact.'; t[0].dispatchEvent(new Event('input'));
-t[1].value='Give one specific example with a result.'; t[1].dispatchEvent(new Event('input')); b.querySelector('.btn').click();""")
+t[1].value='Give one specific example with a result.'; t[1].dispatchEvent(new Event('input'));
+const pick=(k,v)=>b.querySelectorAll('.skill-pick')[k].querySelector('.skill-chip[data-v="'+v+'"]').click();
+pick(0,4); pick(1,5); pick(2,3); pick(3,2); pick(3,2); pick(3,4); pick(4,3);
+b.querySelector('.btn').click();""")
 check("score, comment and tip save", wait_for("document.querySelector('.saved-msg').textContent.includes('Saved')", 5))
+g1 = [g for g in dbget()["grades"]][0]
+check("skill ratings saved (tap twice clears, then re-pick)", g1.get("skills") == {"eye_contact": 4, "smile": 5, "confidence": 3, "english": 4, "content": 3}, g1.get("skills"))
 shot("17-grader-scored")
+js("history.back()")
+check("grader list shows a progress chart", wait_for(visible("screen-list") + " && !!document.querySelector('#progress-slot svg.chart')", 6))
+pg = txt("#progress-slot")
+check("progress shows the graders' average and her own score", "Latest round, graders: 8 / 10" in pg and "Her own score: 7 / 10" in pg, pg[:300])
+check("progress lists the skills", all(k in pg for k in ["Eye contact", "Smile", "Confidence", "English", "Answer content", "4 / 5"]), pg[:400])
+check("progress fits the width", no_overflow())
+js("document.getElementById('progress-slot').scrollIntoView()"); pump(0.3)
+shot("41-grader-progress")
+js("document.querySelector('#progress-slot a.btn').click()")
+check("report opens for the grader", wait_for("location.pathname.endsWith('report.html') && " + visible("screen-report"), 8), view.get_uri())
+r = txt("#report")
+check("grader's report has her name, rounds and marks", all(k in r for k in ["Ritika's progress report", "Round 1", "Lestyn", "8 / 10", "Eye contact 4", "Her own score: 7 / 10", "Give one specific example"]), r[:500])
+check("report summary: own score compared with graders'", "1 lower" in r, r[:600])
+check("report fits the width", no_overflow())
+shot("42-report-grader")
+js("document.getElementById('btn-back').click()")
+wait_for("location.pathname.endsWith('grader.html') && " + visible("screen-list"), 8)
+js("document.querySelectorAll('.attempt-row')[0].click()")
+wait_for(visible("screen-attempt"), 5)
 db = dbget()
 check("grade stored with the improvement tip", any(g["score"] == 8 and g.get("improvement", "").startswith("Give one") for g in db["grades"]))
 
@@ -355,9 +394,18 @@ check("her answers show", wait_for(visible("screen-past"), 5))
 p = txt("#past-list")
 check("she sees score, comment and how to improve", all(k in p for k in ["8 / 10", "Clear and calm", "How to improve", "Give one specific example"]), p[:300])
 check("unreviewed answer says so", "Not reviewed yet." in p)
+check("she sees her own score and the skill ratings", "Your own score: 7 / 10" in p and "Skills (out of 5)" in p and "Eye contact 4 · Smile 5" in p, p[:600])
+check("her page has the progress chart", js("return !!document.querySelector('#past-list svg.chart')") and "Your own score" in p)
 check("feedback page fits the width", no_overflow())
 shot("23-her-feedback")
-click("#btn-past-back"); wait_for(visible("screen-welcome"), 5)
+js("document.querySelector('#past-list a.btn').click()")
+check("report opens for her", wait_for("location.pathname.endsWith('report.html') && " + visible("screen-report"), 8), view.get_uri())
+r = txt("#report")
+check("her report: her name, scores and tips, no grader names", "Ritika's progress report" in r and "8 / 10" in r and "Your own score: 7 / 10" in r and "Lestyn" not in r, r[:500])
+check("Save as PDF button is there", visible_now("btn-print"))
+shot("43-report-her")
+js("document.getElementById('btn-back').click()")
+wait_for("location.pathname.endsWith('assessment.html') && " + visible("screen-welcome"), 10)
 ensure_fake_camera()
 js("window.__mock.set(d => { d.uploadMs = 300; })")
 click("#btn-real")
@@ -458,9 +506,11 @@ js("""window.__mock.set(d => {
       d.questions.push(q);
       const ans = { id: 'stress-x-' + qid, attempt_id: a.id, question_id: q.id, number: i, question_text: q.text, prep_seconds: 140, answer_seconds: 80,
         shown_at: a.started_at, times_shown: 1, submitted_at: a.started_at, seconds_taken: 61.5, timed_out: false, video_path: null, video_type: null,
-        upload_failed: true, video_deleted_at: null, away_count: i % 3 === 0 ? 1 : 0, away_seconds: i % 3 === 0 ? 12 : 0 };
+        upload_failed: true, video_deleted_at: null, away_count: i % 3 === 0 ? 1 : 0, away_seconds: i % 3 === 0 ? 12 : 0,
+        kind: 'video', self_score: (r + i) % 11 };
       d.answers.push(ans);
-      d.grades.push({ answer_id: ans.id, grader_id: g, score: i, comment: 'Stress comment ' + i, improvement: 'Stress tip ' + i });
+      d.grades.push({ answer_id: ans.id, grader_id: g, score: Math.min(10, 2 + Math.floor((r - 10) / 6) + i % 3), comment: 'Stress comment ' + i, improvement: 'Stress tip ' + i,
+        skills: { eye_contact: 1 + (r + i) % 5, smile: 1 + Math.floor((r - 10) / 8), confidence: 1 + i % 5, english: 3, content: 1 + (r % 5) } });
     }
   }
 });""")
@@ -483,7 +533,16 @@ click("#btn-past")
 check("her feedback page loads with 320+ answers", wait_for(visible("screen-past") + " && document.querySelectorAll('.feedback').length >= 320", 20), js("return document.querySelectorAll('.feedback').length"))
 print(f"      (feedback page shown in {time.time() - t0:.1f} s)", flush=True)
 check("big feedback page fits the width", no_overflow())
+check("chart with 40+ rounds draws every point", js("return document.querySelectorAll('#past-list svg.chart circle').length") >= 80, js("return document.querySelectorAll('#past-list svg.chart circle').length"))
+js("window.scrollTo(0,0)"); pump(0.3)
+shot("44-progress-many-rounds", full=False)
+t0 = time.time()
+go(MOCK + "report.html", 1)
+check("report loads with 40+ rounds", wait_for(visible("screen-report") + " && document.querySelectorAll('.report-round').length >= 42", 20), js("return document.querySelectorAll('.report-round').length"))
+print(f"      (report shown in {time.time() - t0:.1f} s)", flush=True)
+check("big report fits the width", no_overflow())
 cand_errors += errors()
+go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
 
 # ---------------------------------------------------------------
 # 10. Multiple-choice questions
@@ -614,6 +673,7 @@ cand_errors += errors()
 
 all_errors = cand_errors + grader_errors
 check("no script errors on any page", not all_errors, all_errors)
+check("no stray 'null', 'undefined' or 'NaN' on any screen", not BAD_WORDS, BAD_WORDS)
 
 passed = sum(1 for r in results if r[0]); failed = len(results) - passed
 print(f"\nTOTAL: {passed} passed, {failed} failed")

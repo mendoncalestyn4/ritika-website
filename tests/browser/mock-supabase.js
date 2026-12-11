@@ -90,6 +90,11 @@
       if (st.op === "upsert") {
         const p = st.payload;
         if (table !== "grades" || role() !== "grader" || p.grader_id !== uid()) return err("new row violates row-level security policy", "42501");
+        const sk = p.skills || {};
+        const okSkills = typeof sk === "object" && !Array.isArray(sk) && Object.entries(sk).every(([k, v]) =>
+          ["eye_contact", "smile", "confidence", "english", "content"].includes(k) && Number.isInteger(v) && v >= 1 && v <= 5);
+        if (!okSkills) return err("Skill ratings must be 1 to 5.", "22023");
+        if (p.score !== null && p.score !== undefined && p.score > db.settings.score_max) return err("That score is above the top score.", "22023");
         const i = db.grades.findIndex(g => g.answer_id === p.answer_id && g.grader_id === p.grader_id);
         if (i >= 0) db.grades[i] = { ...db.grades[i], ...p }; else db.grades.push({ ...p });
         save();
@@ -202,7 +207,7 @@
           shown_at: now(), times_shown: 1, submitted_at: null, seconds_taken: null, timed_out: null,
           video_path: null, video_type: null, upload_failed: false, video_deleted_at: null, away_count: 0, away_seconds: 0,
           kind: q.kind || "video", options: q.kind === "mcq" ? q.options.slice() : null,
-          chosen_option: null, correct_option: null, is_correct: null };
+          chosen_option: null, correct_option: null, is_correct: null, self_score: null };
         db.answers.push(ans);
       }
       save();
@@ -219,6 +224,19 @@
       if (p.p_video_path && !db.objects[p.p_video_path]) return err("The video has not been uploaded yet", "P0002");
       Object.assign(ans, { submitted_at: now(), seconds_taken: Math.min(p.p_seconds, ans.answer_seconds),
         timed_out: !!p.p_timed_out, video_path: p.p_video_path, video_type: p.p_video_type, upload_failed: !p.p_video_path });
+      save();
+      return { data: null, error: null };
+    },
+    set_self_score(p) {
+      const ans = db.answers.find(x => x.id === p.p_answer);
+      if (!ans || !ownAttempt(ans.attempt_id) || role() !== "candidate") return err("Not allowed", "42501");
+      if (ans.kind === "mcq") return err("Multiple-choice answers are marked automatically.", "22023");
+      const at = db.attempts.find(a => a.id === ans.attempt_id);
+      if (at.finished_at) return err("This round is finished, so your own score is locked.", "22023");
+      if (db.grades.some(g => g.answer_id === ans.id)) return err("A grader has already marked this answer, so your own score is locked.", "22023");
+      const v = p.p_score;
+      if (v !== null && v !== undefined && !(Number.isInteger(v) && v >= 0 && v <= db.settings.score_max)) return err(`Pick a score from 0 to ${db.settings.score_max}.`, "22023");
+      ans.self_score = v === undefined ? null : v;
       save();
       return { data: null, error: null };
     },
@@ -239,8 +257,8 @@
     },
     add_round({ p_items, p_prep_seconds = 140, p_answer_seconds = 80, p_mcq_seconds = 60 }) {
       if (role() !== "grader") return err("Only graders can add questions.", "42501");
-      if (!(p_prep_seconds >= 0 && p_prep_seconds <= 600 && p_answer_seconds >= 5 && p_answer_seconds <= 1800 && p_mcq_seconds >= 5 && p_mcq_seconds <= 1800))
-        return err("Reading time must be 0 to 600 seconds and answer times 5 to 1800 seconds.", "22023");
+      if (!(p_prep_seconds >= 0 && p_prep_seconds <= 600 && p_answer_seconds >= 5 && p_answer_seconds <= 240 && p_mcq_seconds >= 5 && p_mcq_seconds <= 600))
+        return err("Reading time must be 0 to 600 seconds, video answers 5 to 240 seconds and multiple choice 5 to 600 seconds.", "22023");
       if (!Array.isArray(p_items)) return err("Type at least one question.", "22023");
       if (p_items.length > 20) return err("Add at most 20 questions at a time.", "22023");
       const out = [];

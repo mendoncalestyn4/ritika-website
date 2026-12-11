@@ -135,5 +135,10 @@
         i === right ? el("span", { class: "mark ok", text: "Right answer" }) : null))));
   }
 
-  window.App = { cfg, configured, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError, mcqResult };
+  /* replaceChildren that skips empty parts (null would show as "null"). */
+  function put(node, ...kids) {
+    node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false && k !== ""));
+  }
+
+  window.App = { put, cfg, configured, sb, whoAmI, homeFor, requireRole, signOut, setupTextSizes, el, fmtTime, fmtDate, friendlyError, mcqResult };
 })();

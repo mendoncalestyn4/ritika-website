@@ -502,12 +502,13 @@
       const last = q.number >= q.total;
       $("rv-tag").textContent = `Question ${q.number} of ${q.total} done`;
       $("rv-video").src = result.url;
-      $("rv-meta").replaceChildren(
+      App.put($("rv-meta"), 
         el("span", null, "Time taken: ", el("b", { text: fmtTime(result.taken) })),
         el("span", null, "Time limit: ", el("b", { text: fmtTime(result.limit) })),
         el("span", { text: result.timedOut ? "⏱ Ran out of time" : "✅ Finished early" }));
       upStatus("Sending your answer…", 0);
       sending.then(() => {}, () => upStatus("Your answer didn't send yet. You can try again after you tap Next.", 0));
+      const selfSaving = selfScorePicker(q);
       $("rv-ready-text").textContent = last ? "I'm ready to finish" : "I'm ready for the next question";
       $("btn-rv-next").textContent = last ? "Finish" : "Next question";
       const box = $("rv-ready"), btn = $("btn-rv-next");
@@ -516,10 +517,13 @@
       btn.disabled = true;
       tickLabel.classList.remove("checked");
       box.onchange = () => { btn.disabled = !box.checked; tickLabel.classList.toggle("checked", box.checked); };
-      btn.onclick = () => {
+      btn.onclick = async () => {
         if (!box.checked) return;
         btn.onclick = null;
         box.onchange = null;
+        // Let her own score finish saving before the round can be finished.
+        btn.disabled = true;
+        await Promise.race([selfSaving.wait(), new Promise(r => setTimeout(r, 8000))]);
         $("rv-video").pause();
         $("rv-video").removeAttribute("src");
         $("rv-video").load();
@@ -527,6 +531,45 @@
       };
       show("review");
     });
+  }
+
+  /* On the break screen she can score her own answer (0 to the top score)
+     before seeing any marks. Optional; tap the same number again to clear.
+     Returns { wait() } that resolves once the last tap has been saved. */
+  function selfScorePicker(q) {
+    const max = settings.score_max || 10;
+    const chips = $("rv-self-chips"), msg = $("rv-self-msg");
+    let chosen = null, saving = Promise.resolve();
+    const intro = "Score yourself honestly. Later you can compare it with the graders' marks.";
+    msg.textContent = intro;
+    const sync = () => chips.querySelectorAll(".score-chip").forEach(c => {
+      const on = Number(c.dataset.v) === chosen;
+      c.classList.toggle("on", on);
+      c.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    chips.replaceChildren();
+    for (let i = 0; i <= max; i++) {
+      chips.appendChild(el("button", { type: "button", class: "score-chip", "data-v": String(i), text: String(i),
+        "aria-label": `${i} out of ${max}`,
+        onclick: () => {
+          chosen = chosen === i ? null : i;
+          sync();
+          const value = chosen;
+          msg.textContent = "Saving…";
+          saving = saving.then(async () => {
+            const { error } = await App.sb().rpc("set_self_score", { p_answer: q.answer_id, p_score: value });
+            if (error) throw error;
+          }).then(() => {
+            if (value === chosen) msg.textContent = value === null ? intro : `Saved: you gave yourself ${value} out of ${max}.`;
+          }, e => {
+            msg.textContent = "Couldn't save your score: " + App.friendlyError(e);
+            saving = Promise.resolve();
+          });
+        } }));
+    }
+    sync();
+    $("rv-self").classList.toggle("hidden", q.kind === "mcq");
+    return { wait: () => saving.catch(() => {}) };
   }
 
   /* ---------- the flow ---------- */
@@ -546,7 +589,7 @@
     const old = $("practice-video").src;
     if (old && old.startsWith("blob:")) URL.revokeObjectURL(old);
     $("practice-video").src = r.url;
-    $("practice-meta").replaceChildren(
+    App.put($("practice-meta"), 
       el("span", null, "Time taken: ", el("b", { text: fmtTime(r.taken) })),
       el("span", null, "Time limit: ", el("b", { text: fmtTime(r.limit) })),
       el("span", { text: r.timedOut ? "⏱ Ran out of time" : "✅ Finished early" }),
@@ -634,11 +677,11 @@
     try {
       const attempts = await call(() => App.sb().from("attempts").select("id, round, started_at, finished_at").order("started_at", { ascending: false }));
       const answers = attempts.length ? await call(() => App.sb().from("answers")
-        .select("id, attempt_id, number, question_text, seconds_taken, answer_seconds, timed_out, video_path, upload_failed, submitted_at, kind, options, chosen_option, correct_option, is_correct")
+        .select("id, attempt_id, number, question_text, seconds_taken, answer_seconds, timed_out, video_path, upload_failed, submitted_at, kind, options, chosen_option, correct_option, is_correct, self_score")
         .in("attempt_id", attempts.map(a => a.id)).order("number")) : [];
       let grades = [];
       if (settings.candidate_sees_grades && answers.length) {
-        grades = await call(() => App.sb().from("grades").select("answer_id, score, comment, improvement").in("answer_id", answers.map(a => a.id)));
+        grades = await call(() => App.sb().from("grades").select("answer_id, score, comment, improvement, skills").in("answer_id", answers.map(a => a.id)));
       }
       const urls = {};
       const paths = settings.candidate_can_rewatch ? answers.filter(a => a.video_path).map(a => a.video_path) : [];
@@ -647,6 +690,10 @@
         (signed || []).forEach(s => { if (s.signedUrl) urls[s.path] = s.signedUrl; });
       }
       if (!attempts.length) list.appendChild(el("p", { class: "muted", text: "No answers yet." }));
+      if (attempts.length && settings.candidate_sees_grades) {
+        list.appendChild(Progress.card(Progress.compute(attempts, answers, grades), settings.score_max || 10,
+          { reportLink: true, selfLabel: "Your own score", empty: "Your chart appears once your answers have scores." }));
+      }
       attempts.forEach((a, i) => {
         list.appendChild(el("h2", { class: "past-head", text: `${a.round ? "Round " + a.round : "Attempt " + (attempts.length - i)} · ${App.fmtDate(a.started_at)}` }));
         answers.filter(x => x.attempt_id === a.id && x.submitted_at).forEach(x => {
@@ -664,16 +711,19 @@
           }
           box.appendChild(el("div", { class: "meta" },
             el("span", null, "Time taken: ", el("b", { text: fmtTime(x.seconds_taken) })),
-            el("span", null, "Time limit: ", el("b", { text: fmtTime(x.answer_seconds) }))));
+            el("span", null, "Time limit: ", el("b", { text: fmtTime(x.answer_seconds) })),
+            x.kind !== "mcq" && x.self_score !== null && x.self_score !== undefined
+              ? el("span", null, "Your own score: ", el("b", { text: `${x.self_score} / ${settings.score_max || 10}` })) : null));
           if (settings.candidate_sees_grades) {
             const mine = grades.filter(g => g.answer_id === x.id &&
-              (g.score !== null && g.score !== undefined || g.comment || g.improvement));
+              (g.score !== null && g.score !== undefined || g.comment || g.improvement || Progress.skillsText(g.skills)));
             if (!mine.length) box.appendChild(el("div", { class: "feedback waiting", text: "Not reviewed yet." }));
             mine.forEach((g, gi) => box.appendChild(el("div", { class: "feedback" },
               el("div", { class: "fb-head" },
                 el("span", { text: mine.length > 1 ? `Feedback ${gi + 1}` : "Feedback" }),
                 g.score !== null && g.score !== undefined
                   ? el("span", { class: "fb-score", text: `${g.score} / ${settings.score_max || 10}` }) : null),
+              Progress.skillsText(g.skills) ? el("div", { class: "fb-part" }, el("b", { text: "Skills (out of 5)" }), el("p", { text: Progress.skillsText(g.skills) })) : null,
               g.comment ? el("div", { class: "fb-part" }, el("b", { text: "Comment" }), el("p", { text: g.comment })) : null,
               g.improvement ? el("div", { class: "fb-part" }, el("b", { text: "How to improve" }), el("p", { text: g.improvement })) : null)));
           }

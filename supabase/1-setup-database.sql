@@ -786,7 +786,13 @@ as $$
        and p_name ~ ('^' || auth.uid()::text || '/' || a.id::text || '/' || x.id::text || '(-[0-9]+)?\.(mp4|webm)$'))
 $$;
 
--- A score can't be above the top score in settings.
+-- Added later: graders also rate five skills, 1 to 5 each (all optional),
+-- and she scores her own video answers before she sees any marks.
+alter table public.grades  add column if not exists skills jsonb not null default '{}'::jsonb;
+alter table public.answers add column if not exists self_score int;
+
+-- A score can't be above the top score in settings, and skill ratings
+-- must be one of the five skills with a whole number from 1 to 5.
 create or replace function public.check_score()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -794,12 +800,53 @@ begin
   if new.score is not null and new.score > coalesce((select score_max from public.settings where id = 1), 10) then
     raise exception 'That score is above the top score.' using errcode = '22023';
   end if;
+  if new.skills is null or jsonb_typeof(new.skills) <> 'object' or exists (
+       select 1 from jsonb_each(new.skills) e
+        where e.key not in ('eye_contact', 'smile', 'confidence', 'english', 'content')
+           or jsonb_typeof(e.value) <> 'number'
+           or e.value::text !~ '^[1-5]$') then
+    raise exception 'Skill ratings must be 1 to 5.' using errcode = '22023';
+  end if;
   return new;
 end $$;
 revoke execute on function public.check_score() from public, anon, authenticated;
 drop trigger if exists grades_score_ok on public.grades;
-create trigger grades_score_ok before insert or update of score on public.grades
+create trigger grades_score_ok before insert or update of score, skills on public.grades
   for each row execute function public.check_score();
+
+-- She scores her own video answer. Only while the round is still open and
+-- before any grader has marked that answer, so it's her honest guess.
+-- A null score clears it.
+create or replace function public.set_self_score(p_answer uuid, p_score int)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare ans record; top int;
+begin
+  if not public.is_candidate() then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  select x.id, x.kind, a.finished_at, a.candidate_id into ans
+    from public.answers x join public.attempts a on a.id = x.attempt_id
+   where x.id = p_answer
+   for update of x;
+  if not found or ans.candidate_id <> auth.uid() then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  if ans.kind = 'mcq' then
+    raise exception 'Multiple-choice answers are marked automatically.' using errcode = '22023';
+  end if;
+  if ans.finished_at is not null then
+    raise exception 'This round is finished, so your own score is locked.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.grades g where g.answer_id = p_answer) then
+    raise exception 'A grader has already marked this answer, so your own score is locked.' using errcode = '22023';
+  end if;
+  top := coalesce((select s.score_max from public.settings s where s.id = 1), 10);
+  if p_score is not null and (p_score < 0 or p_score > top) then
+    raise exception 'Pick a score from 0 to %.', top using errcode = '22023';
+  end if;
+  update public.answers set self_score = p_score where id = p_answer;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- 5. Owner-only helper: give an account its role.
@@ -836,7 +883,7 @@ revoke all on function public.my_role(), public.is_grader(), public.is_candidate
   public.update_question(bigint, text, boolean), public.pending_round(uuid), public.my_status(),
   public.submit_mcq(uuid, int, numeric, boolean), public.check_mcq(text[], int),
   public.add_round(jsonb, int, int, int), public.update_mcq(bigint, text[], int),
-  public.video_upload_allowed(text),
+  public.video_upload_allowed(text), public.set_self_score(uuid, int),
   public.assign_role(text, text, text)
   from public, anon, authenticated;
 
@@ -847,7 +894,8 @@ grant execute on function public.my_role(), public.is_grader(), public.is_candid
   public.note_away(uuid, int, numeric), public.add_question_round(text[], int, int),
   public.update_question(bigint, text, boolean), public.my_status(),
   public.submit_mcq(uuid, int, numeric, boolean), public.add_round(jsonb, int, int, int),
-  public.update_mcq(bigint, text[], int), public.video_upload_allowed(text)
+  public.update_mcq(bigint, text[], int), public.video_upload_allowed(text),
+  public.set_self_score(uuid, int)
   to authenticated;
 -- assign_role, pending_round and check_mcq: no grant, so the website can't call them.
 

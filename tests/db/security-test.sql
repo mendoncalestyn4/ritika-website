@@ -350,6 +350,47 @@ set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 select test.check('cand: half-done round resumes a week later', test.val($q$select (public.start_attempt()->>'round') || '/' || (public.start_attempt()->>'resumed')$q$), '6/true');
 reset role;
 
+-- ---------------- her own score, and skill ratings ----------------
+select x.id as r6ans from public.answers x join public.attempts a on a.id = x.attempt_id
+ where a.finished_at is null and x.question_text = 'R6 one' \gset
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: scores her own answer', test.try(format($q$select public.set_self_score('%s', 7)$q$, :'r6ans')), 'ok');
+select test.check('cand: own score above the top refused', test.try(format($q$select public.set_self_score('%s', 11)$q$, :'r6ans')), 'blocked');
+select test.check('cand: negative own score refused', test.try(format($q$select public.set_self_score('%s', -1)$q$, :'r6ans')), 'blocked');
+select test.check('cand: can change her mind before marking', test.try(format($q$select public.set_self_score('%s', 6)$q$, :'r6ans')), 'ok');
+select test.check('cand: no own score on multiple choice', test.try(format($q$select public.set_self_score('%s', 5)$q$, :'m1ans')), 'blocked');
+select test.check('cand: no own score once the round is finished', test.try(format($q$select public.set_self_score('%s', 5)$q$, :'ans1')), 'blocked');
+select test.check('cand: own score on a made-up answer refused', test.try($q$select public.set_self_score(gen_random_uuid(), 5)$q$), 'blocked');
+select test.check('cand: cannot write own score directly', test.try(format($q$update public.answers set self_score = 10 where id = '%s'$q$, :'r6ans')), 'blocked');
+reset role;
+select test.check('db: her own score saved', (select self_score::text from public.answers where id = :'r6ans'), '6');
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select test.check('no role: cannot set her score', test.try(format($q$select public.set_self_score('%s', 1)$q$, :'r6ans')), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: cannot set her own score', test.try(format($q$select public.set_self_score('%s', 1)$q$, :'r6ans')), 'blocked');
+select test.check('g1: sees her own score', test.val(format($q$select self_score from public.answers where id = '%s'$q$, :'r6ans')), '6');
+select test.check('g1: skill rating above 5 refused', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"smile":6}')$q$, :'r6ans')), 'blocked');
+select test.check('g1: skill rating 0 refused', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"smile":0}')$q$, :'r6ans')), 'blocked');
+select test.check('g1: half-point skill refused', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"smile":2.5}')$q$, :'r6ans')), 'blocked');
+select test.check('g1: skill as text refused', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"smile":"5"}')$q$, :'r6ans')), 'blocked');
+select test.check('g1: unknown skill refused', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"height":3}')$q$, :'r6ans')), 'blocked');
+select test.check('g1: skills must be a list of names', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '[4]')$q$, :'r6ans')), 'blocked');
+select test.check('g1: rates skills', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"eye_contact":4,"smile":5,"confidence":3,"english":4,"content":2}')$q$, :'r6ans')), 'ok');
+select test.check('g1: changes one rating', test.try(format($q$update public.grades set skills = skills || '{"content":3}' where answer_id = '%s'$q$, :'r6ans')), 'ok');
+select test.check('g1: bad change refused', test.try(format($q$update public.grades set skills = skills || '{"content":9}' where answer_id = '%s'$q$, :'r6ans')), 'blocked');
+reset role;
+select test.check('db: ratings saved', (select skills->>'content' || '/' || (skills->>'smile') from public.grades where answer_id = :'r6ans'), '3/5');
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: own score locked once marked', test.try(format($q$select public.set_self_score('%s', 9)$q$, :'r6ans')), 'blocked');
+select test.check('cand: cannot change ratings', test.val(format($q$with u as (update public.grades set skills = '{}' where answer_id = '%s' returning 1) select count(*) from u$q$, :'r6ans')), '0');
+reset role;
+select test.check('db: ratings still there', (select skills->>'smile' from public.grades where answer_id = :'r6ans'), '5');
+
 \echo
 select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;
 select 'TOTAL: ' || count(*) filter (where pass) || ' passed, ' || count(*) filter (where not pass) || ' failed' from test.results;

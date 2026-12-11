@@ -452,3 +452,68 @@ header .right { gap: 0.45em; }
 .opt-row .letter { width: 1.6rem; height: 1.6rem; font-size: 0.8rem; }
 .opt-row .opt-in { flex: 1 1 auto; min-width: 0; margin: 0; }
 .opt-editor .link-small { justify-self: start; }
+
+/* ---------- progress, skills, her own score, report ---------- */
+.progress-card h2 { margin-top: 0; }
+.chart-box { margin: 0.6rem 0 0.4rem; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.chart polyline { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.chart .line-graders { stroke: var(--navy-2); }
+.chart .line-self { stroke: var(--gold); stroke-dasharray: 6 5; }
+.chart circle.dot { stroke-width: 2; stroke-dasharray: none; fill: #fff; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.85rem; color: var(--muted); margin-top: 0.3rem; }
+.legend .key::before { content: ""; display: inline-block; width: 1.4rem; height: 0; margin-right: 0.4rem; vertical-align: middle; border-top: 3px solid var(--navy-2); }
+.legend .key.self::before { border-top: 3px dashed var(--gold); }
+.skills-box { margin-top: 0.8rem; }
+.skill-list { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.5rem; }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 3.4rem; grid-template-areas: "name val diff" "bar bar bar"; align-items: center; gap: 0.25rem 0.6rem; font-size: 0.92rem; }
+.skill-row .skill-name { grid-area: name; }
+.skill-row .skill-val { grid-area: val; }
+.skill-row .skill-diff { grid-area: diff; }
+.skill-bar { grid-area: bar; height: 0.55rem; background: var(--line); border-radius: 99px; overflow: hidden; }
+.skill-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--navy-3), var(--navy-2)); border-radius: 99px; }
+.skill-val { white-space: nowrap; }
+.skill-diff { font-size: 0.8rem; color: var(--muted); text-align: right; white-space: nowrap; }
+.skill-diff.up { color: var(--green); font-weight: 700; }
+.skill-diff.down { color: var(--red); font-weight: 700; }
+.progress-card .btn { margin-top: 0.9rem; }
+
+.skill-rate { margin: 0.6rem 0 0.2rem; }
+.skill-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.3rem 0.35rem; align-items: center; margin-top: 0.5rem; }
+.skill-pick .skill-name { grid-column: 1 / -1; font-weight: 600; }
+.skill-pick .skill-name { font-size: 0.9rem; color: var(--text); }
+.skill-chip {
+  min-height: 2.4rem; border: 1px solid var(--line-2); background: #fff; border-radius: 10px;
+  font: inherit; font-weight: 700; color: var(--navy); cursor: pointer;
+}
+.skill-chip.on { background: var(--gold); border-color: var(--gold); color: var(--navy); box-shadow: 0 2px 6px rgba(212,167,44,0.35); }
+.skill-chip:focus-visible, .score-chip:focus-visible { outline: 3px solid var(--navy-3); outline-offset: 2px; }
+
+.self-score { background: var(--blue-soft); border-radius: var(--radius-sm); padding: 0.8rem 0.9rem; margin: 0.8rem 0; }
+.self-score .self-q { font-weight: 700; margin: 0 0 0.4rem; }
+.self-score .score-chips { grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); }
+.self-score #rv-self-msg { margin: 0.5rem 0 0; }
+
+.save-card .btn { width: 100%; }
+.report-cover { text-align: center; }
+.report-logo { width: 3.2rem; height: 3.2rem; margin: 0 auto 0.4rem; border-radius: 50%; background: var(--gold); color: var(--navy); display: grid; place-items: center; font-size: 1.5rem; }
+.summary { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: 0.45rem; text-align: left; }
+.summary li { background: var(--bg); border-radius: 10px; padding: 0.55rem 0.8rem; }
+.report-round h2 { margin-top: 0; }
+.report-item { border-top: 1px solid var(--line); padding-top: 0.8rem; margin-top: 0.8rem; }
+.report-q { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.small-q { font-size: 1.02rem; margin: 0.4rem 0; }
+
+@media print {
+  @page { margin: 14mm; }
+  html { font-size: 12pt; }
+  body { background: #fff; padding: 0; }
+  .no-print, header, nav { display: none !important; }
+  main, main.wide { max-width: none; padding: 0; margin: 0; }
+  .card { box-shadow: none; border: 1px solid var(--line-2); break-inside: avoid-page; }
+  .report-round { break-before: page; break-inside: auto; }
+  .report-item, .feedback { break-inside: avoid; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

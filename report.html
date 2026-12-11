@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'self'; object-src 'none'">
+<title>Cabin Crew Assessment – Report</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="report-page">
+<header class="no-print">
+  <div class="brand"><span class="logo" aria-hidden="true">✈</span><span class="brand-text"><small>Cabin Crew</small>Report</span></div>
+  <div class="right">
+    <a class="link-btn" id="btn-back" href="index.html">Back</a>
+  </div>
+</header>
+
+<main class="wide">
+  <section id="screen-loading" class="card center">
+    <div class="spinner" aria-hidden="true"></div>
+    <p class="muted">Loading the report…</p>
+  </section>
+
+  <section id="screen-problem" class="card hidden">
+    <h2>Couldn't load the report</h2>
+    <p id="problem-text" class="muted"></p>
+    <button class="btn" id="btn-try">Try again</button>
+  </section>
+
+  <section id="screen-report" class="hidden">
+    <div class="card no-print save-card">
+      <button class="btn gold" id="btn-print">📄 Save as PDF</button>
+      <p class="muted small">Tap the button, then choose <b>Save as PDF</b> in the print screen. On an iPhone, tap <b>Share</b> there, then <b>Save to Files</b>.</p>
+    </div>
+    <div id="report"></div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="vendor/supabase-2.120.0.js"></script>
+<script src="js/app.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/report.js"></script>
+</body>
+</html>
