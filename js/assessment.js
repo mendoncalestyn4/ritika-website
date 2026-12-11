@@ -153,7 +153,7 @@
       throw new Error("This browser can't record video. Please open the page in Chrome (Android) or Safari (iPhone).");
     }
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } },
+      video: { facingMode: "user", width: { ideal: 1080 }, height: { ideal: 1440 } },
       audio: true
     });
     $("live").srcObject = stream;
@@ -213,7 +213,11 @@
         }
 
         const mimeType = pickMimeType();
-        const opts = { videoBitsPerSecond: cfg.VIDEO_BITS_PER_SECOND || 1200000, audioBitsPerSecond: 64000 };
+        // Clearer video, but a long answer gets a lower rate so it still fits in one upload.
+        const AUDIO_BITS = 96000;
+        const fitBits = Math.floor(40 * 1048576 * 8 / (answerSeconds + 10)) - AUDIO_BITS;
+        const videoBits = Math.max(600000, Math.min(cfg.VIDEO_BITS_PER_SECOND || 2000000, fitBits));
+        const opts = { videoBitsPerSecond: videoBits, audioBitsPerSecond: AUDIO_BITS };
         if (mimeType) opts.mimeType = mimeType;
         const makeRecorder = () => {
           try { return new MediaRecorder(stream, opts); }

@@ -99,6 +99,6 @@ Quick phone checklist:
 - **Open report (save as PDF)**: every round with scores and feedback on one page, ready to save or print.
 
 ## Good to know
-- Free plan limits: 50 MB per video (about 5 minutes at the set quality), 1 GB storage in total, and Supabase pauses a free project after a week with no use (one click to wake it).
+- Free plan limits: 50 MB per video (long answers are recorded a little lower to fit), 1 GB storage in total (at the set quality, a 1:20 answer is about 21 MB, so a round of 8 is about 170 MB: room for about 6 rounds), and Supabase pauses a free project after a week with no use (one click to wake it).
 - Forgotten password: Authentication → Users → the person → reset or set a new password.
 - iPhone videos are mp4 and Android videos are usually webm. Both play in Chrome on a laptop. Safari on an older iPhone may not play webm.

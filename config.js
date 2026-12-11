@@ -15,9 +15,12 @@ window.APP_CONFIG = {
   SUPABASE_URL: "PASTE_YOUR_PROJECT_URL_HERE",
   SUPABASE_ANON_KEY: "PASTE_YOUR_ANON_PUBLIC_KEY_HERE",
 
-  /* Video quality. 1,200,000 ≈ 9 MB per minute, which keeps each answer
-     under the 50 MB free-plan limit even for long answers. */
-  VIDEO_BITS_PER_SECOND: 1200000,
+  /* Video quality. 2,000,000 ≈ 15 MB per minute (a 1:20 answer ≈ 21 MB).
+     Higher is clearer but fills the free 1 GB storage sooner.
+     1,200,000 was the old, smaller setting (≈ 9 MB per minute).
+     Long answers (over about 2:30) are recorded a little lower so each
+     one still fits under the 50 MB upload limit. */
+  VIDEO_BITS_PER_SECOND: 2000000,
 
   /* How long a grader's video link keeps working, in seconds. */
   SIGNED_URL_SECONDS: 900
