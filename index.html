@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cabin Crew Assessment – Camera Demo</title>
+<style>
+  :root {
+    --navy: #13294b;
+    --navy-2: #1e3a66;
+    --gold: #c9a227;
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --text: #1b2433;
+    --muted: #5b6678;
+    --red: #d93636;
+    --green: #1f8a4c;
+    --radius: 14px;
+  }
+  html { font-size: 17px; }
+  html[data-size="small"]  { font-size: 15px; }
+  html[data-size="medium"] { font-size: 17px; }
+  html[data-size="large"]  { font-size: 20px; }
+  html[data-size="xl"]     { font-size: 24px; }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    min-height: 100vh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  header {
+    background: var(--navy);
+    color: #fff;
+    padding: 0.8rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  header .brand { font-weight: 700; letter-spacing: 0.02em; }
+  header .brand span { color: var(--gold); }
+
+  .sizes { display: flex; gap: 0.3rem; align-items: center; }
+  .sizes button {
+    background: transparent;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 8px;
+    padding: 0.2rem 0.55rem;
+    cursor: pointer;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .sizes button[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--navy); }
+  .sizes .a1 { font-size: 13px; } .sizes .a2 { font-size: 16px; }
+  .sizes .a3 { font-size: 19px; } .sizes .a4 { font-size: 23px; }
+
+  main { max-width: 640px; margin: 0 auto; padding: 1rem; }
+  .card {
+    background: var(--card);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    box-shadow: 0 2px 10px rgba(19,41,75,0.08);
+    margin-bottom: 1rem;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 0.5rem; color: var(--navy); }
+  h2 { font-size: 1.2rem; margin: 0 0 0.5rem; color: var(--navy); }
+  p { margin: 0 0 0.8rem; }
+  .muted { color: var(--muted); }
+  ul.steps { padding-left: 1.2rem; margin: 0 0 1rem; }
+  ul.steps li { margin-bottom: 0.4rem; }
+
+  .btn {
+    display: block;
+    width: 100%;
+    border: none;
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    cursor: pointer;
+    background: var(--navy);
+    color: #fff;
+    margin-top: 0.6rem;
+    text-align: center;
+    text-decoration: none;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn.gold { background: var(--gold); color: var(--navy); }
+  .btn.outline { background: transparent; color: var(--navy); border: 2px solid var(--navy); }
+  .btn.red { background: var(--red); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+
+  .tag {
+    display: inline-block;
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: #e7ecf5;
+    color: var(--navy);
+    margin-bottom: 0.6rem;
+  }
+  .tag.practice { background: #fff4d6; color: #7a5b00; }
+
+  .question { font-size: 1.25rem; font-weight: 600; margin: 0.3rem 0 1rem; }
+
+  .video-wrap {
+    position: relative;
+    background: #000;
+    border-radius: var(--radius);
+    overflow: hidden;
+    aspect-ratio: 3 / 4;
+    max-height: 55vh;
+    margin: 0 auto 0.8rem;
+  }
+  .video-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #live { transform: scaleX(-1); }
+  .rec-badge {
+    position: absolute; top: 0.6rem; left: 0.6rem;
+    background: rgba(0,0,0,0.6); color: #fff;
+    padding: 0.2rem 0.6rem; border-radius: 999px;
+    font-size: 0.85rem; font-weight: 700;
+    display: flex; align-items: center; gap: 0.4rem;
+  }
+  .rec-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--red); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0.2; } }
+  .overlay-count {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(19,41,75,0.55); color: #fff; text-align: center;
+  }
+  .overlay-count .big { font-size: 3.5rem; font-weight: 800; line-height: 1; }
+
+  .timer-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.3rem; }
+  .timer { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--navy); }
+  .timer.low { color: var(--red); }
+  .bar { height: 0.5rem; background: #e3e8f0; border-radius: 999px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--navy); width: 100%; transition: width 0.25s linear; }
+  .bar.low > div { background: var(--red); }
+
+  .result { border-top: 1px solid #e3e8f0; padding-top: 1rem; margin-top: 1rem; }
+  .result:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  .result video { width: 100%; border-radius: 10px; background: #000; max-height: 50vh; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.9rem; color: var(--muted); margin: 0.3rem 0 0.5rem; }
+  .meta b { color: var(--text); }
+  .error { background: #fdecec; color: #8a1f1f; border-radius: 10px; padding: 0.8rem; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">✈ Cabin Crew <span>Assessment</span></div>
+  <div class="sizes" role="group" aria-label="Text size">
+    <button class="a1" data-size="small"  aria-label="Small text">A</button>
+    <button class="a2" data-size="medium" aria-label="Medium text">A</button>
+    <button class="a3" data-size="large"  aria-label="Large text">A</button>
+    <button class="a4" data-size="xl"     aria-label="Extra large text">A</button>
+  </div>
+</header>
+
+<main>
+  <!-- WELCOME -->
+  <section id="screen-welcome" class="card">
+    <h1>Welcome 👋</h1>
+    <p>This is a <b>camera test</b> of the online assessment.</p>
+    <ul class="steps">
+      <li>Tap the <b>A</b> buttons at the top to make the text bigger or smaller.</li>
+      <li>You start with a <b>practice question</b>. It isn't marked.</li>
+      <li>Each question is shown with a few seconds to read it, then <b>recording starts on its own</b>.</li>
+      <li>Answer by talking to the camera. Tap <b>I'm done</b> when you finish, or recording stops when the time runs out.</li>
+    </ul>
+    <p class="muted">When asked, tap <b>Allow</b> so the site can use your camera and microphone. You only need to do this once.</p>
+    <button class="btn gold" id="btn-start">Start practice</button>
+  </section>
+
+  <!-- ERROR -->
+  <section id="screen-error" class="card hidden">
+    <h2>Camera not available</h2>
+    <div class="error" id="error-text"></div>
+    <button class="btn" id="btn-retry">Try again</button>
+  </section>
+
+  <!-- QUESTION -->
+  <section id="screen-question" class="card hidden">
+    <span class="tag" id="q-tag">Question 1 of 2</span>
+    <div class="question" id="q-text"></div>
+
+    <div class="video-wrap">
+      <video id="live" autoplay muted playsinline></video>
+      <div class="rec-badge hidden" id="rec-badge"><span class="rec-dot"></span> REC</div>
+      <div class="overlay-count" id="prep-overlay">
+        <div>Recording starts in</div>
+        <div class="big" id="prep-count">10</div>
+      </div>
+    </div>
+
+    <div id="prep-controls">
+      <button class="btn outline" id="btn-start-now">I'm ready, start recording now</button>
+    </div>
+
+    <div id="rec-controls" class="hidden">
+      <div class="timer-row">
+        <span class="muted">Time left</span>
+        <span class="timer" id="timer">1:00</span>
+      </div>
+      <div class="bar" id="bar"><div id="bar-fill"></div></div>
+      <button class="btn red" id="btn-done">I'm done</button>
+    </div>
+  </section>
+
+  <!-- AFTER PRACTICE -->
+  <section id="screen-practice-done" class="card hidden">
+    <h2>Practice finished ✅</h2>
+    <p>Here's your practice answer. Check you can see and hear yourself clearly.</p>
+    <video id="practice-video" controls playsinline style="width:100%;border-radius:10px;background:#000;max-height:50vh"></video>
+    <div class="meta" id="practice-meta"></div>
+    <button class="btn outline" id="btn-practice-again">Practise again</button>
+    <button class="btn gold" id="btn-real">Start the real assessment</button>
+  </section>
+
+  <!-- FINISHED -->
+  <section id="screen-finished" class="hidden">
+    <div class="card">
+      <h1>All done! 🎉</h1>
+      <p>Thank you. Your answers have been recorded.</p>
+      <p class="muted">In this demo the videos stay on this phone and nothing is uploaded. Below is roughly what the graders will see.</p>
+    </div>
+    <div class="card" id="results"></div>
+    <div class="card">
+      <button class="btn outline" id="btn-restart">Start over</button>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ---------------- Settings: edit questions & timers here ---------------- */
+const PRACTICE = {
+  text: "Practice: Introduce yourself and tell us why you want to be cabin crew.",
+  prepSeconds: 10,   // reading time before recording starts
+  answerSeconds: 45  // time limit for the answer
+};
+const QUESTIONS = [
+  { text: "Tell us about a time you gave excellent customer service.", prepSeconds: 15, answerSeconds: 60 },
+  { text: "A passenger is upset because their seat is broken and the flight is full. What do you do?", prepSeconds: 15, answerSeconds: 60 }
+];
+/* ------------------------------------------------------------------------ */
+
+const $ = id => document.getElementById(id);
+const screens = ["welcome", "error", "question", "practice-done", "finished"];
+function show(name) {
+  screens.forEach(s => $("screen-" + s).classList.toggle("hidden", s !== name));
+  window.scrollTo(0, 0);
+}
+
+/* Font size */
+function setSize(size) {
+  document.documentElement.dataset.size = size;
+  localStorage.setItem("fontSize", size);
+  document.querySelectorAll(".sizes button").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.size === size ? "true" : "false"));
+}
+document.querySelectorAll(".sizes button").forEach(b => b.addEventListener("click", () => setSize(b.dataset.size)));
+setSize(localStorage.getItem("fontSize") || "medium");
+
+/* Camera */
+let stream = null;
+async function getCamera() {
+  if (stream && stream.active) return stream;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    throw new Error("This browser can't record video. Please open the page in Chrome (Android) or Safari (iPhone).");
+  }
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } },
+    audio: true
+  });
+  $("live").srcObject = stream;
+  return stream;
+}
+function pickMimeType() {
+  const types = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  return types.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+}
+function fmt(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+
+/* Running one question: prep countdown → record → result */
+let tick = null;
+function runQuestion(q, label, isPractice) {
+  return new Promise(resolve => {
+    show("question");
+    $("q-tag").textContent = label;
+    $("q-tag").classList.toggle("practice", isPractice);
+    $("q-text").textContent = q.text;
+    $("prep-overlay").classList.remove("hidden");
+    $("prep-controls").classList.remove("hidden");
+    $("rec-controls").classList.add("hidden");
+    $("rec-badge").classList.add("hidden");
+
+    let prepLeft = q.prepSeconds;
+    $("prep-count").textContent = prepLeft;
+    clearInterval(tick);
+
+    const startRecording = () => {
+      clearInterval(tick);
+      $("prep-overlay").classList.add("hidden");
+      $("prep-controls").classList.add("hidden");
+      $("rec-controls").classList.remove("hidden");
+      $("rec-badge").classList.remove("hidden");
+
+      const mimeType = pickMimeType();
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const startedAt = performance.now();
+      let stopped = false;
+      let timedOut = false;
+
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        clearInterval(tick);
+        $("btn-done").onclick = null;
+        rec.stop();
+      };
+      rec.onstop = () => {
+        const taken = (performance.now() - startedAt) / 1000;
+        const blob = new Blob(chunks, { type: rec.mimeType || mimeType || "video/webm" });
+        resolve({
+          question: q.text,
+          limit: q.answerSeconds,
+          taken: Math.min(taken, q.answerSeconds),
+          timedOut,
+          blob,
+          url: URL.createObjectURL(blob)
+        });
+      };
+      rec.start(1000);
+
+      const update = () => {
+        const left = q.answerSeconds - (performance.now() - startedAt) / 1000;
+        $("timer").textContent = fmt(left);
+        $("bar-fill").style.width = Math.max(0, left / q.answerSeconds * 100) + "%";
+        const low = left <= 10;
+        $("timer").classList.toggle("low", low);
+        $("bar").classList.toggle("low", low);
+        if (left <= 0) { timedOut = true; stop(); }
+      };
+      update();
+      tick = setInterval(update, 250);
+      $("btn-done").onclick = stop;
+    };
+
+    $("btn-start-now").onclick = startRecording;
+    if (prepLeft <= 0) { startRecording(); return; }
+    tick = setInterval(() => {
+      prepLeft--;
+      $("prep-count").textContent = prepLeft;
+      if (prepLeft <= 0) startRecording();
+    }, 1000);
+  });
+}
+
+function metaHtml(r) {
+  const ext = (r.blob.type.includes("mp4") ? "mp4" : "webm");
+  return `<span>Time taken: <b>${fmt(r.taken)}</b></span>
+          <span>Time limit: <b>${fmt(r.limit)}</b></span>
+          <span>${r.timedOut ? "⏱ Ran out of time" : "✅ Finished early"}</span>
+          <span>Size: <b>${(r.blob.size / 1048576).toFixed(1)} MB</b> (${ext})</span>`;
+}
+
+/* Flow */
+let results = [];
+
+async function startPractice() {
+  try {
+    await getCamera();
+  } catch (err) {
+    let msg = err && err.message ? err.message : String(err);
+    if (err && err.name === "NotAllowedError") msg = "Camera or microphone permission was blocked. Allow them in your browser settings for this site, then tap Try again.";
+    if (location.protocol !== "https:" && location.hostname !== "localhost") msg += " (The page must be opened over https:// for the camera to work.)";
+    $("error-text").textContent = msg;
+    show("error");
+    return;
+  }
+  const r = await runQuestion(PRACTICE, "Practice question", true);
+  $("practice-video").src = r.url;
+  $("practice-meta").innerHTML = metaHtml(r);
+  show("practice-done");
+}
+
+async function startReal() {
+  results = [];
+  for (let i = 0; i < QUESTIONS.length; i++) {
+    results.push(await runQuestion(QUESTIONS[i], `Question ${i + 1} of ${QUESTIONS.length}`, false));
+  }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const box = $("results");
+  box.innerHTML = "<h2>Grader view (preview)</h2>";
+  results.forEach((r, i) => {
+    const ext = r.blob.type.includes("mp4") ? "mp4" : "webm";
+    const div = document.createElement("div");
+    div.className = "result";
+    div.innerHTML = `<span class="tag">Question ${i + 1}</span>
+      <div style="font-weight:600;margin-bottom:0.3rem"></div>
+      <video controls playsinline src="${r.url}"></video>
+      <div class="meta">${metaHtml(r)}</div>
+      <a class="btn outline" href="${r.url}" download="question-${i + 1}.${ext}">Download video</a>`;
+    div.querySelector("div").textContent = r.question;
+    box.appendChild(div);
+  });
+  show("finished");
+}
+
+$("btn-start").onclick = startPractice;
+$("btn-retry").onclick = startPractice;
+$("btn-practice-again").onclick = startPractice;
+$("btn-real").onclick = startReal;
+$("btn-restart").onclick = () => { results = []; show("welcome"); };
+</script>
+</body>
+</html>
