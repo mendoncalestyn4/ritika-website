@@ -19,7 +19,7 @@ window.APP_CONFIG = {
      The site goes through a free Cloudflare Worker instead: paste its
      address here (it ends in .workers.dev). Leave "" to talk to
      Supabase directly. Code and steps: proxy/cloudflare-worker.js */
-  API_PROXY_URL: "",
+  API_PROXY_URL: "https://ritikaassestment.mendoncalestyn4.workers.dev",
 
   /* Video quality. 2,000,000 ≈ 15 MB per minute (a 1:20 answer ≈ 21 MB).
      Higher is clearer but fills the free 1 GB storage sooner.
