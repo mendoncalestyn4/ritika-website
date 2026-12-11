@@ -40,25 +40,6 @@
           "value": "no-cache"
         }
       ]
-    },
-    {
-      "source": "/sb/(.*)",
-      "headers": [
-        {
-          "key": "x-vercel-enable-rewrite-caching",
-          "value": "0"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/sb/:path*",
-      "destination": "https://yqyxmisnhipnfwnnpih.supabase.co/:path*"
     }
   ]
 }

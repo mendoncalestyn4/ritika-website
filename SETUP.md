@@ -99,7 +99,7 @@ Quick phone checklist:
 - **Open report (save as PDF)**: every round with scores and feedback on one page, ready to save or print.
 
 ## Good to know
-- Jio Wi-Fi and some other providers in India block `supabase.co`. On Vercel the site goes through its own address (`/sb`, set up in `vercel.json` and `API_PROXY_PATH` in config.js), so nobody has to change their phone or computer. Those videos then count toward Vercel's free 10 GB a month of "Fast Origin Transfer" (each upload and each viewing), about 25 rounds a month. If you change the Supabase project, update the address in `vercel.json` too.
+- Jio Wi-Fi and some other providers in India block `supabase.co` (Vercel's Mumbai servers too). The site goes through a free Cloudflare Worker instead: see `proxy/cloudflare-worker.js` for the steps, and put its address in `API_PROXY_URL` in config.js. Nobody has to change their phone or computer. The free Worker plan allows 100,000 requests a day, far more than this site uses. If you change the Supabase project, update the address in the Worker too.
 - Free plan limits: 50 MB per video (long answers are recorded a little lower to fit), 1 GB storage in total (at the set quality, a 1:20 answer is about 21 MB, so a round of 8 is about 170 MB: room for about 6 rounds), and Supabase pauses a free project after a week with no use (one click to wake it).
 - Forgotten password: Authentication → Users → the person → reset or set a new password.
 - iPhone videos are mp4 and Android videos are usually webm. Both play in Chrome on a laptop. Safari on an older iPhone may not play webm.

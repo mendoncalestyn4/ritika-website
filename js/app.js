@@ -10,11 +10,11 @@
     !cfg.SUPABASE_ANON_KEY.startsWith("PASTE");
 
   /* Where the site talks to Supabase. Some internet providers in India
-     (Jio Wi-Fi among them) block *.supabase.co, so on Vercel the site
-     goes through its own address (/sb, see vercel.json) instead. */
-  const proxyPath = typeof cfg.API_PROXY_PATH === "string" && /^\/[a-z0-9-]+$/i.test(cfg.API_PROXY_PATH)
-    ? cfg.API_PROXY_PATH : "";
-  const apiUrl = proxyPath ? location.origin + proxyPath
+     (Jio Wi-Fi among them) block *.supabase.co, so the site can go
+     through a Cloudflare Worker instead (API_PROXY_URL in config.js,
+     code in proxy/cloudflare-worker.js). */
+  const proxy = typeof cfg.API_PROXY_URL === "string" ? cfg.API_PROXY_URL.trim().replace(/\/+$/, "") : "";
+  const apiUrl = /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(proxy) ? proxy
     : (typeof cfg.SUPABASE_URL === "string" ? cfg.SUPABASE_URL.replace(/\/+$/, "") : "");
 
   let client = null;
