@@ -347,6 +347,8 @@ begin
   if not public.is_candidate() then
     raise exception 'Only the candidate account can take the assessment.' using errcode = '42501';
   end if;
+  -- Two phones pressing Start at the same moment still make one attempt.
+  perform pg_advisory_xact_lock(hashtext('start_attempt:' || uid::text));
 
   select * into a from public.attempts
    where candidate_id = uid and finished_at is null

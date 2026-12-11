@@ -37,14 +37,14 @@ Built:
 - Feedback: score, comment, "how to improve"; she sees it when she logs back in (switch on by default).
 - Switches in the `settings` table: hide_question_while_answering, breather_after_each, candidate_can_rewatch (off), candidate_sees_grades (on), allow_retakes (on), score_max (10).
 
-Tested: 110 database checks, a database stress test, and 111 click-through checks at phone size with screenshots (new look added Dec 11: login has "I'm the candidate" / "I'm grading" choice, which only changes wording; role still decides the page; Aa text-size menu; tap-to-score buttons). **Not yet tested:** a real phone, a real Supabase project, real camera and uploads.
+Tested: 197 database checks, 25 stress checks, and 166 click-through checks at phone size with screenshots (new look added Dec 11: login has "I'm the candidate" / "I'm grading" choice, which only changes wording; role still decides the page; Aa text-size menu; tap-to-score buttons). **Not yet tested:** a real phone, a real Supabase project, real camera and uploads.
 
 ## Waiting on the owner
 
 - [ ] Turn on GitHub Pages (Settings → Pages → this branch, root)
 - [ ] Follow SETUP.md: Supabase project with 2FA, run the 3 SQL scripts, create the 3 accounts, turn off sign-ups, paste URL and anon key into config.js
 - [ ] Add the real questions on the grader page (Questions tab) and turn off the 2 samples
-- [ ] Test on her phone with the checklist in SETUP.md step 9
+- [ ] Test on her phone with the checklist in SETUP.md step 10
 - [x] Videos are kept for good (no delete button; nobody can delete them from the site)
 
 Notes for the next chat:

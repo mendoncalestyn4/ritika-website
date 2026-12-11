@@ -40,7 +40,7 @@
     if (!me.session) return false;
     if (!me.role) {
       await App.sb().auth.signOut();
-      notice("This account doesn't have a role yet. Ask the owner to set it up (SETUP.md, step 6).");
+      notice("This account doesn't have a role yet. Ask the owner to set it up (SETUP.md, step 5).");
       return false;
     }
     location.replace(App.homeFor(me.role));
@@ -50,7 +50,7 @@
   async function start() {
     if (!App.configured) { show("setup"); return; }
     const params = new URLSearchParams(location.search);
-    if (params.has("norole")) notice("This account doesn't have a role yet. Ask the owner to set it up (SETUP.md, step 6).");
+    if (params.has("norole")) notice("This account doesn't have a role yet. Ask the owner to set it up (SETUP.md, step 5).");
     if (params.has("problem")) notice("Couldn't reach the server. Check the internet and log in again.");
     try {
       if (await goHome()) return;

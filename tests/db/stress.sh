@@ -148,6 +148,19 @@ for i in $(seq 1 20); do echo "$(as $C) select public.submit_mcq('$mans', $((i %
 check "20 parallel multiple-choice sends: one pick kept" "$(q -c "select count(*) from public.answers where id = '$mans' and submitted_at is not null and chosen_option is not null")" "1"
 check "...and it is marked to match that pick" "$(q -c "select is_correct = (chosen_option = 1) from public.answers where id = '$mans'")" "t"
 
+# 6. Two phones press Start at the same moment with no round open:
+#    still only one attempt.
+q -c "update public.attempts set finished_at = now() where finished_at is null" >/dev/null
+echo "$(as $G1) select public.add_round('[{\"kind\":\"video\",\"text\":\"start race\"}]'::jsonb);" | q >/dev/null
+for i in $(seq 1 12); do echo "$(as $C) select public.start_attempt();" | q >/dev/null & done; wait
+check "12 parallel first starts: one new attempt, not 12" "$(q -c "select count(*) from public.attempts where finished_at is null")" "1"
+
+# 7. Her own score tapped 20 times at once: one value kept, no errors.
+attempt=$(q -c "select id from public.attempts where finished_at is null")
+sans=$(echo "$(as $C) select public.next_question('$attempt')->>'answer_id';" | q | tail -1)
+for i in $(seq 0 19); do echo "$(as $C) select public.set_self_score('$sans', $((i % 11)));" | q >/dev/null & done; wait
+check "20 parallel own-score taps: a valid score kept" "$(q -c "select self_score between 0 and 10 from public.answers where id = '$sans'")" "t"
+
 echo
 echo "TOTAL: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
