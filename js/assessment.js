@@ -172,6 +172,10 @@
     if (err && err.name === "NotFoundError") msg = "No camera or microphone was found on this device.";
     if (err && err.name === "NotReadableError") msg = "The camera is being used by another app. Close other apps that use the camera, then tap Try again.";
     if (location.protocol !== "https:" && location.hostname !== "localhost") msg += " (The page must be opened over https:// for the camera to work.)";
+    // Links opened inside WhatsApp, Instagram or Facebook often can't use the camera.
+    if (/Instagram|FBAN|FBAV|WhatsApp|; wv\)/i.test(navigator.userAgent || "")) {
+      msg += " You seem to have opened this link inside another app. Open it in Chrome (Android) or Safari (iPhone) instead: tap ⋮ or the share button, then Open in browser.";
+    }
     return msg;
   }
 
