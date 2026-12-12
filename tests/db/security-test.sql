@@ -427,6 +427,46 @@ select test.check('db: her old password gone', (select (extensions.crypt('cand-p
 select test.check('db: stored as bcrypt', (select left(encrypted_password, 4) from auth.users where email = 'cand@test'), '$2a$');
 select test.check('db: stranger untouched', (select coalesce(encrypted_password, 'none') from auth.users where email = 'stranger@test'), 'none');
 
+-- ---------------- email when she finishes a round ----------------
+select test.check('email: nothing sent without a key', (select count(*)::text from net.calls), '0');
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: cannot save the email key', test.try($q$select public.set_ping_key('x')$q$), 'blocked');
+select test.check('cand: cannot send emails', test.try($q$select public.send_ping('a', 'b')$q$), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: cannot send test email from the site', test.try('select public.send_test_ping()'), 'blocked');
+select test.check('g1: cannot read the key', test.val($q$select count(*) from vault.secrets$q$), 'blocked');
+reset role;
+select public.set_ping_key('re_test_key');
+select public.set_ping_key('re_test_key_2');
+select test.check('email: key saved once, then replaced', (select count(*) || '/' || max(secret) from vault.secrets where name = 'resend_api_key'), '1/re_test_key_2');
+select test.check('email: test email goes to both graders', public.send_test_ping(), 'Sent to 2 grader(s). Check your inbox (and Spam) in a minute.');
+select test.check('email: sent to grader addresses only', (select string_agg(body->'to'->>0, ',' order by body->'to'->>0) from net.calls), 'g1@test,g2@test');
+select test.check('email: uses the key', (select headers->>'Authorization' from net.calls order by n limit 1), 'Bearer re_test_key_2');
+delete from net.calls;
+insert into public.attempts (id, candidate_id, round) values ('99999999-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 9);
+insert into public.answers (attempt_id, number, question_text, prep_seconds, answer_seconds, video_path)
+  values ('99999999-0000-0000-0000-000000000001', 1, 'q', 10, 10, 'x/y.webm');
+insert into public.answers (attempt_id, number, question_text, prep_seconds, answer_seconds, upload_failed)
+  values ('99999999-0000-0000-0000-000000000001', 2, 'q2', 10, 10, true);
+update public.attempts set finished_at = now() where id = '99999999-0000-0000-0000-000000000001';
+select test.check('email: finishing a round emails both graders', (select count(*)::text from net.calls), '2');
+select test.check('email: subject names her and the round', (select body->>'subject' from net.calls order by n limit 1), 'Candidate finished round 9');
+select test.check('email: counts sent and missing videos', (select (body->>'text' like '%Video answers sent: 1%' and body->>'text' like '%didn''t arrive: 1%')::text from net.calls order by n limit 1), 'true');
+update public.attempts set finished_at = now() where id = '99999999-0000-0000-0000-000000000001';
+select test.check('email: no second email for the same round', (select count(*)::text from net.calls), '2');
+create or replace function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
+  headers jsonb default '{}', timeout_milliseconds int default 5000) returns bigint
+language plpgsql as $$ begin raise exception 'resend down'; end $$;
+insert into public.attempts (id, candidate_id, round) values ('99999999-0000-0000-0000-000000000002', '11111111-1111-1111-1111-111111111111', 10);
+select test.check('email: a failed email never stops the round finishing',
+  test.try($q$update public.attempts set finished_at = now() where id = '99999999-0000-0000-0000-000000000002'$q$), 'ok');
+select test.check('email: round still marked finished', (select (finished_at is not null)::text from public.attempts where id = '99999999-0000-0000-0000-000000000002'), 'true');
+select public.set_ping_key('');
+select test.check('email: off when the key is cleared', (public.send_test_ping() like 'Nothing sent%')::text, 'true');
+
 \echo
 select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;
 select 'TOTAL: ' || count(*) filter (where pass) || ' passed, ' || count(*) filter (where not pass) || ' failed' from test.results;
