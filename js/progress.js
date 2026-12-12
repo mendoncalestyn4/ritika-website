@@ -14,6 +14,30 @@
     ["content", "Answer content"]
   ];
 
+  /* Body language ticks the grader can add to a video answer.
+     [key, label, good?] */
+  const BODY = [
+    ["posture", "Good posture", true],
+    ["camera", "Eyes on camera", true],
+    ["smile_natural", "Natural smile", true],
+    ["hands", "Calm hands", true],
+    ["fidget", "Fidgeting", false],
+    ["look_away", "Looked away", false],
+    ["slouch", "Slouching", false],
+    ["touch_face", "Touched face/hair", false]
+  ];
+  const TIPS = {
+    eye_contact: "Look into the camera lens, not at your own face on the screen. A small sticker next to the lens helps.",
+    smile: "Start and end every answer with a real smile. Practise your first line while smiling.",
+    confidence: "Sit up, breathe out once before you start, and finish each sentence firmly instead of trailing off.",
+    english: "Speak a little slower and use short, complete sentences. Reading a news article aloud each day helps.",
+    content: "Shape answers as situation, what you did, and the result. End with what you learned.",
+    fidget: "Rest your hands lightly together between gestures.",
+    look_away: "Treat the camera as the interviewer and come back to it after each thought.",
+    slouch: "Sit on the front half of the chair with your back straight and shoulders relaxed.",
+    touch_face: "Tie your hair back and keep your hands below your chin."
+  };
+
   const avg = list => list.length ? list.reduce((s, v) => s + v, 0) / list.length : null;
   const round1 = v => v === null ? null : Math.round(v * 10) / 10;
   const num = v => v === null || v === undefined ? null : Number(v);
@@ -35,6 +59,8 @@
       SKILLS.forEach(([k]) => {
         skills[k] = round1(avg(vg.map(g => g.skills && g.skills[k]).filter(v => typeof v === "number")));
       });
+      const body = {};
+      vg.forEach(g => (g.body || []).forEach(b => { body[b] = (body[b] || 0) + 1; }));
       const key = at.round || "?";
       seen[key] = (seen[key] || 0) + 1;
       rows.push({
@@ -45,6 +71,8 @@
         graders: round1(avg(vg.map(g => num(g.score)).filter(v => v !== null))),
         self: round1(avg(video.map(x => num(x.self_score)).filter(v => v !== null))),
         skills,
+        body,
+        bodyGraded: vg.filter(g => (g.body || []).length).length,
         videos: video.length,
         mcqRight: mcq.filter(x => x.is_correct).length,
         mcqTotal: mcq.length
@@ -119,6 +147,58 @@
     return SKILLS.filter(([k]) => typeof skills[k] === "number").map(([k, n]) => `${n} ${skills[k]}`).join(" · ");
   }
 
+  /* What to work on next: the lowest skill over the last three rated
+     rounds (only if under 4 out of 5), and the body language habit
+     ticked most often over the last three rounds that have ticks. */
+  function focus(rows) {
+    const out = { skill: null, habit: null };
+    const rated = rows.filter(r => SKILLS.some(([k]) => r.skills[k] !== null)).slice(-3);
+    if (rated.length) {
+      let best = null;
+      SKILLS.forEach(([k, name]) => {
+        const v = round1(avg(rated.map(r => r.skills[k]).filter(x => x !== null)));
+        if (v !== null && (!best || v < best.value)) best = { key: k, name, value: v, tip: TIPS[k] };
+      });
+      if (best && best.value < 4) out.skill = best;
+    }
+    const ticked = rows.filter(r => r.bodyGraded).slice(-3);
+    if (ticked.length) {
+      const answers = ticked.reduce((t, r) => t + r.bodyGraded, 0);
+      let worst = null;
+      BODY.filter(b => !b[2]).forEach(([k, name]) => {
+        const n = ticked.reduce((t, r) => t + (r.body[k] || 0), 0);
+        if (n && (!worst || n > worst.count)) worst = { key: k, name, count: n, of: answers, tip: TIPS[k] };
+      });
+      out.habit = worst;
+    }
+    return out.skill || out.habit ? out : null;
+  }
+
+  function focusBox(rows, opts = {}) {
+    const f = focus(rows);
+    if (!f) return null;
+    const you = opts.you !== false;
+    return el("div", { class: "focus-box" },
+      el("b", { class: "focus-title", text: you ? "🎯 Focus for your next round" : "🎯 Her focus for the next round" }),
+      f.skill ? el("p", null, el("b", { text: `${f.skill.name}` }), ` (${f.skill.value} / 5 lately): ${f.skill.tip}`) : null,
+      f.habit ? el("p", null, el("b", { text: f.habit.name }), ` (in ${f.habit.count} of ${f.habit.of} marked answers): ${f.habit.tip}`) : null);
+  }
+
+  /* "Good posture ✓ · Fidgeting ✗" for one grade. */
+  function bodyText(body) {
+    if (!body || !body.length) return "";
+    return BODY.filter(([k]) => body.includes(k)).map(([, n, good]) => `${good ? "✓" : "✗"} ${n}`).join(" · ");
+  }
+
+  /* Reads grades with the body language column, or without it if the
+     database step for it (7-body-language.sql) hasn't been run yet.
+     make(extraColumns) returns the query. */
+  async function loadGrades(make) {
+    let r = await make(", body");
+    if (r.error && /body/i.test(String(r.error.message || ""))) r = await make("");
+    return r;   // { data, error }, like a normal query
+  }
+
   /* The whole progress card, or a short note when there's nothing yet. */
   function card(rows, max, opts = {}) {
     const scored = rows.filter(r => r.graders !== null || r.self !== null);
@@ -133,10 +213,12 @@
       parts.push(chart(scored, max, opts.selfLabel));
       const st = skillTable(rows);
       if (st) parts.push(st);
+      const fb = focusBox(rows, { you: opts.selfLabel === "Your own score" });
+      if (fb) parts.push(fb);
     }
     if (opts.reportLink) parts.push(el("a", { class: "btn outline", href: "report.html", text: "📄 Open report (save as PDF)" }));
     return el("div", { class: "card progress-card" }, parts);
   }
 
-  window.Progress = { SKILLS, compute, chart, skillTable, skillsText, card };
+  window.Progress = { SKILLS, BODY, compute, chart, skillTable, skillsText, bodyText, focus, focusBox, loadGrades, card };
 })();

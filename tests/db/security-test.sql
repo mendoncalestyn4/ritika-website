@@ -381,6 +381,11 @@ select test.check('g1: unknown skill refused', test.try(format($q$insert into pu
 select test.check('g1: skills must be a list of names', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '[4]')$q$, :'r6ans')), 'blocked');
 select test.check('g1: rates skills', test.try(format($q$insert into public.grades (answer_id, score, skills) values ('%s', 8, '{"eye_contact":4,"smile":5,"confidence":3,"english":4,"content":2}')$q$, :'r6ans')), 'ok');
 select test.check('g1: changes one rating', test.try(format($q$update public.grades set skills = skills || '{"content":3}' where answer_id = '%s'$q$, :'r6ans')), 'ok');
+select test.check('g1: ticks body language', test.try(format($q$update public.grades set body = '{posture,fidget}' where answer_id = '%s'$q$, :'r6ans')), 'ok');
+select test.check('g1: unknown body tick refused', test.try(format($q$update public.grades set body = '{posture,dancing}' where answer_id = '%s'$q$, :'r6ans')), 'blocked');
+select test.check('g1: same body tick twice refused', test.try(format($q$update public.grades set body = '{slouch,slouch}' where answer_id = '%s'$q$, :'r6ans')), 'blocked');
+select test.check('g1: body ticks can be cleared', test.try(format($q$update public.grades set body = '{}' where answer_id = '%s'$q$, :'r6ans')), 'ok');
+select test.check('g1: body ticks saved', test.val(format($q$update public.grades set body = '{camera,look_away}' where answer_id = '%s' returning array_to_string(body, ',')$q$, :'r6ans')), 'camera,look_away');
 select test.check('g1: bad change refused', test.try(format($q$update public.grades set skills = skills || '{"content":9}' where answer_id = '%s'$q$, :'r6ans')), 'blocked');
 reset role;
 select test.check('db: ratings saved', (select skills->>'content' || '/' || (skills->>'smile') from public.grades where answer_id = :'r6ans'), '3/5');

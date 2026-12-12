@@ -338,9 +338,15 @@ const t=b.querySelectorAll('textarea'); t[0].value='Clear and calm. Good eye con
 t[1].value='Give one specific example with a result.'; t[1].dispatchEvent(new Event('input'));
 const pick=(k,v)=>b.querySelectorAll('.skill-pick')[k].querySelector('.skill-chip[data-v="'+v+'"]').click();
 pick(0,4); pick(1,5); pick(2,3); pick(3,2); pick(3,2); pick(3,4); pick(4,3);
+b.querySelector('.body-chip[data-k="fidget"]').click(); b.querySelector('.body-chip[data-k="slouch"]').click(); b.querySelector('.body-chip[data-k="slouch"]').click();
+b.querySelector('.body-chip[data-k="posture"]').click();
 b.querySelector('.btn').click();""")
 check("score, comment and tip save", wait_for("document.querySelector('.saved-msg').textContent.includes('Saved')", 5))
 g1 = [g for g in dbget()["grades"]][0]
+check("body language ticks: 8 to pick, only video answers", js("return document.querySelector('.grade-box').querySelectorAll('.body-chip').length") == 8)
+check("body language ticks saved (tap twice unticks)", dbget()["grades"][0].get("body") == ["posture", "fidget"], dbget()["grades"][0].get("body"))
+check("body language chips share rows", js("return new Set([...document.querySelector('.grade-box').querySelectorAll('.body-chip')].map(c => Math.round(c.getBoundingClientRect().top))).size") <= 5, js("return new Set([...document.querySelector('.grade-box').querySelectorAll('.body-chip')].map(c => Math.round(c.getBoundingClientRect().top))).size"))
+check("ticked chips look on", js("return [...document.querySelector('.grade-box').querySelectorAll('.body-chip.on')].map(c=>c.dataset.k).join()") == "posture,fidget")
 check("skill ratings saved (tap twice clears, then re-pick)", g1.get("skills") == {"eye_contact": 4, "smile": 5, "confidence": 3, "english": 4, "content": 3}, g1.get("skills"))
 shot("17-grader-scored")
 js("history.back()")
@@ -348,6 +354,7 @@ check("grader list shows a progress chart", wait_for(visible("screen-list") + " 
 pg = txt("#progress-slot")
 check("progress shows the graders' average and her own score", "Latest round, graders: 8 / 10" in pg and "Her own score: 7 / 10" in pg, pg[:300])
 check("progress lists the skills", all(k in pg for k in ["Eye contact", "Smile", "Confidence", "English", "Answer content", "4 / 5"]), pg[:400])
+check("progress shows her focus: weakest skill and habit", "Her focus for the next round" in pg and "Confidence (3 / 5 lately)" in pg and "Fidgeting (in 1 of 1 marked answers)" in pg, pg[-500:])
 check("progress fits the width", no_overflow())
 js("document.getElementById('progress-slot').scrollIntoView()"); pump(0.3)
 shot("41-grader-progress")
@@ -413,6 +420,8 @@ login("ritika@test.com")
 wait_for(visible("screen-welcome"), 10)
 go(MOCK + "assessment.html", 2); wait_for(visible("screen-welcome"), 10)
 check("welcome says round 2 is ready with 6 questions", txt("#round-note") == "Round 2 is ready: 6 questions", txt("#round-note"))
+check("welcome shows her focus for the next round", wait_for("!document.getElementById('focus-note').classList.contains('hidden')", 5) and "Focus for your next round" in txt("#focus-note") and "Confidence" in txt("#focus-note") and "Fidgeting" in txt("#focus-note"), txt("#focus-note"))
+check("welcome with focus fits the width", no_overflow())
 shot("22-welcome-round-2-ready")
 click("#btn-past")
 check("her answers show", wait_for(visible("screen-past"), 5))
@@ -420,6 +429,7 @@ p = txt("#past-list")
 check("she sees score, comment and how to improve", all(k in p for k in ["8 / 10", "Clear and calm", "How to improve", "Give one specific example"]), p[:300])
 check("unreviewed answer says so", "Not reviewed yet." in p)
 check("she sees her own score and the skill ratings", "Your own score: 7 / 10" in p and "Skills (out of 5)" in p and "Eye contact 4 · Smile 5" in p, p[:600])
+check("she sees the body language ticks", "Body language" in p and "✓ Good posture · ✗ Fidgeting" in p, p[:800])
 check("her page has the progress chart", js("return !!document.querySelector('#past-list svg.chart')") and "Your own score" in p)
 check("feedback page fits the width", no_overflow())
 shot("23-her-feedback")

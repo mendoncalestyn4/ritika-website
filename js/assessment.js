@@ -689,7 +689,7 @@
         .in("attempt_id", attempts.map(a => a.id)).order("number")) : [];
       let grades = [];
       if (settings.candidate_sees_grades && answers.length) {
-        grades = await call(() => App.sb().from("grades").select("answer_id, score, comment, improvement, skills").in("answer_id", answers.map(a => a.id)));
+        grades = await call(() => Progress.loadGrades(c => App.sb().from("grades").select("answer_id, score, comment, improvement, skills" + c).in("answer_id", answers.map(a => a.id))));
       }
       const urls = {};
       const paths = settings.candidate_can_rewatch ? answers.filter(a => a.video_path).map(a => a.video_path) : [];
@@ -724,7 +724,7 @@
               ? el("span", null, "Your own score: ", el("b", { text: `${x.self_score} / ${settings.score_max || 10}` })) : null));
           if (settings.candidate_sees_grades) {
             const mine = grades.filter(g => g.answer_id === x.id &&
-              (g.score !== null && g.score !== undefined || g.comment || g.improvement || Progress.skillsText(g.skills)));
+              (g.score !== null && g.score !== undefined || g.comment || g.improvement || Progress.skillsText(g.skills) || Progress.bodyText(g.body)));
             if (!mine.length) box.appendChild(el("div", { class: "feedback waiting", text: "Not reviewed yet." }));
             mine.forEach((g, gi) => box.appendChild(el("div", { class: "feedback" },
               el("div", { class: "fb-head" },
@@ -732,6 +732,7 @@
                 g.score !== null && g.score !== undefined
                   ? el("span", { class: "fb-score", text: `${g.score} / ${settings.score_max || 10}` }) : null),
               Progress.skillsText(g.skills) ? el("div", { class: "fb-part" }, el("b", { text: "Skills (out of 5)" }), el("p", { text: Progress.skillsText(g.skills) })) : null,
+              Progress.bodyText(g.body) ? el("div", { class: "fb-part" }, el("b", { text: "Body language" }), el("p", { text: Progress.bodyText(g.body) })) : null,
               g.comment ? el("div", { class: "fb-part" }, el("b", { text: "Comment" }), el("p", { text: g.comment })) : null,
               g.improvement ? el("div", { class: "fb-part" }, el("b", { text: "How to improve" }), el("p", { text: g.improvement })) : null)));
           }
@@ -755,6 +756,7 @@
   async function backToStart() {
     loading();
     try { await showStatus(); } catch (e) { if (e instanceof StopError) return; }
+    await showFocus();
     show("welcome");
   }
   $("btn-past-back").onclick = backToStart;
@@ -802,6 +804,28 @@
     $("btn-real").classList.toggle("hidden", !canStart);
   }
 
+  /* "Focus for your next round" on the welcome screen, from the
+     grader's skill ratings and body language ticks. Quietly skipped
+     if anything goes wrong or she can't see grades. */
+  async function showFocus() {
+    const box = $("focus-note");
+    box.classList.add("hidden");
+    if (!settings.candidate_sees_grades) return;
+    try {
+      const sb = App.sb();
+      const at = await sb.from("attempts").select("id, round, started_at");
+      if (at.error || !at.data || !at.data.length) return;
+      const an = await sb.from("answers").select("id, attempt_id, kind, submitted_at, self_score, is_correct").in("attempt_id", at.data.map(a => a.id));
+      if (an.error || !an.data || !an.data.length) return;
+      const gr = await Progress.loadGrades(c => sb.from("grades").select("answer_id, score, skills" + c).in("answer_id", an.data.map(a => a.id)));
+      if (gr.error) return;
+      const f = Progress.focusBox(Progress.compute(at.data, an.data, gr.data || []));
+      if (!f) return;
+      box.replaceChildren(f);
+      box.classList.remove("hidden");
+    } catch (e) { /* not important enough to stop her */ }
+  }
+
   async function init() {
     me = await App.requireRole("candidate");
     if (!me) return;
@@ -812,6 +836,7 @@
       const p = await call(rpc("practice_question"));
       if (p && p.text) practice = p;
       await showStatus();
+      await showFocus();
       $("btn-past").classList.toggle("hidden", !(settings.candidate_can_rewatch || settings.candidate_sees_grades));
     } catch (e) {
       stopWith("Couldn't load the assessment", e);

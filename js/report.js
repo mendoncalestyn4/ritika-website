@@ -41,9 +41,9 @@
       const answers = attempts.length && canSee ? await q(() => App.sb().from("answers")
         .select("id, attempt_id, number, question_text, kind, options, chosen_option, correct_option, is_correct, submitted_at, seconds_taken, answer_seconds, timed_out, self_score, upload_failed")
         .in("attempt_id", attempts.map(a => a.id)).order("number")) : [];
-      const grades = answers.length && seesGrades ? await q(() => App.sb().from("grades")
-        .select("answer_id, grader_id, score, comment, improvement, skills")
-        .in("answer_id", answers.map(a => a.id))) : [];
+      const grades = answers.length && seesGrades ? await q(() => Progress.loadGrades(c => App.sb().from("grades")
+        .select("answer_id, grader_id, score, comment, improvement, skills" + c)
+        .in("answer_id", answers.map(a => a.id)))) : [];
 
       const who = grader ? (names[attempts[0] && attempts[0].candidate_id] || "Candidate") : (me.name || "My");
       render({ grader, settings, max, attempts, answers, grades, names, who, seesGrades, canSee });
@@ -121,13 +121,14 @@
               el("b", { text: a.self_score === null || a.self_score === undefined ? "not given" : `${a.self_score} / ${d.max}` })),
             a.upload_failed ? el("span", { class: "tag warn", text: "Video didn't send" }) : null));
           const gs = d.grades.filter(g => g.answer_id === a.id &&
-            (g.score !== null && g.score !== undefined || g.comment || g.improvement || Progress.skillsText(g.skills)));
+            (g.score !== null && g.score !== undefined || g.comment || g.improvement || Progress.skillsText(g.skills) || Progress.bodyText(g.body)));
           if (d.seesGrades && !gs.length) item.appendChild(el("p", { class: "muted", text: "Not marked yet." }));
           gs.forEach((g, gi) => item.appendChild(el("div", { class: "feedback" },
             el("div", { class: "fb-head" },
               el("span", { text: d.grader ? (d.names[g.grader_id] || "Grader") : (gs.length > 1 ? `Feedback ${gi + 1}` : "Feedback") }),
               g.score !== null && g.score !== undefined ? el("span", { class: "fb-score", text: `${g.score} / ${d.max}` }) : null),
             Progress.skillsText(g.skills) ? el("div", { class: "fb-part" }, el("b", { text: "Skills (out of 5)" }), el("p", { text: Progress.skillsText(g.skills) })) : null,
+            Progress.bodyText(g.body) ? el("div", { class: "fb-part" }, el("b", { text: "Body language" }), el("p", { text: Progress.bodyText(g.body) })) : null,
             g.comment ? el("div", { class: "fb-part" }, el("b", { text: "Comment" }), el("p", { text: g.comment })) : null,
             g.improvement ? el("div", { class: "fb-part" }, el("b", { text: "How to improve" }), el("p", { text: g.improvement })) : null)));
         }

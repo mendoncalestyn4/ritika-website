@@ -102,7 +102,7 @@
       const [attempts, answers, grades] = await Promise.all([
         q(() => App.sb().from("attempts").select("id, candidate_id, round, started_at, finished_at").order("started_at", { ascending: false })),
         q(() => App.sb().from("answers").select("id, attempt_id, submitted_at, away_count, kind, self_score, is_correct")),
-        q(() => App.sb().from("grades").select("answer_id, grader_id, score, skills"))
+        q(() => Progress.loadGrades(c => App.sb().from("grades").select("answer_id, grader_id, score, skills" + c)))
       ]);
       App.put($("progress-slot"), attempts.length
         ? Progress.card(Progress.compute(attempts, answers, grades), settings.score_max || 10, { reportLink: true })
@@ -292,6 +292,24 @@
         }));
     }
 
+    /* Body language ticks (video answers only). Tap to tick, tap again to untick. */
+    const body = new Set(mine.body || []);
+    let bodyBox = null;
+    if (a.kind !== "mcq") {
+      const chip = ([k, name, good]) => {
+        const c = el("button", { type: "button", class: "body-chip " + (good ? "good" : "bad"), "data-k": k,
+          text: (good ? "✓ " : "✗ ") + name });
+        const sync = () => { c.classList.toggle("on", body.has(k)); c.setAttribute("aria-pressed", body.has(k) ? "true" : "false"); };
+        c.addEventListener("click", () => { if (body.has(k)) body.delete(k); else body.add(k); sync(); markDirty(); });
+        sync();
+        return c;
+      };
+      bodyBox = el("div", { class: "body-rate" },
+        el("label", { text: "Body language (tick what you saw, optional)" }),
+        el("div", { class: "body-chips", role: "group", "aria-label": "Went well" }, Progress.BODY.filter(b => b[2]).map(chip)),
+        el("div", { class: "body-chips", role: "group", "aria-label": "To work on" }, Progress.BODY.filter(b => !b[2]).map(chip)));
+    }
+
     const markDirty = () => { saved.textContent = ""; };
     select.addEventListener("change", markDirty);
     comment.addEventListener("input", markDirty);
@@ -301,7 +319,7 @@
       btn.disabled = true;
       saved.textContent = "Saving…";
       try {
-        await q(() => App.sb().from("grades").upsert({
+        const row = {
           answer_id: a.id,
           grader_id: myId,
           score: select.value === "" ? null : Number(select.value),
@@ -309,7 +327,17 @@
           improvement: improve.value.trim(),
           skills,
           updated_at: new Date().toISOString()
-        }, { onConflict: "answer_id,grader_id" }));
+        };
+        if (bodyBox) row.body = Progress.BODY.map(b => b[0]).filter(k => body.has(k));
+        const send = r => App.sb().from("grades").upsert(r, { onConflict: "answer_id,grader_id" });
+        let res = await send(row);
+        if (res.error && "body" in row && /body/i.test(String(res.error.message || ""))) {
+          // The body language step (7-body-language.sql) isn't in Supabase yet.
+          const { body: _skip, ...rest } = row;
+          res = await send(rest);
+          if (!res.error) alert("Saved, but the body language ticks weren't, because that part isn't switched on in Supabase yet.");
+        }
+        if (res.error) throw res.error;
         saved.textContent = "Saved ✓";
       } catch (e) {
         saved.textContent = "";
@@ -322,15 +350,17 @@
       el("div", { class: "grade-row" },
         el("div", null, el("label", { text: `Your score (out of ${max})` }), select, chips)),
       skillBox,
+      bodyBox,
       el("label", { text: "Comment" }),
       comment,
       el("label", { text: "How to improve" }),
       improve,
-      settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, skill ratings, comment and tips when she logs in." }) : null,
+      settings.candidate_sees_grades ? el("p", { class: "muted small", text: "She can see your score, skill ratings, body language ticks, comment and tips when she logs in." }) : null,
       el("div", { class: "save-row" }, btn, saved),
       others.map(g => el("div", { class: "other-grade" },
         el("b", { text: `${names[g.grader_id] || "Other grader"}: ${g.score ?? "–"} / ${max}` }),
         Progress.skillsText(g.skills) ? el("div", { class: "muted small", text: Progress.skillsText(g.skills) }) : null,
+        Progress.bodyText(g.body) ? el("div", { class: "muted small", text: Progress.bodyText(g.body) }) : null,
         g.comment ? el("div", { text: g.comment }) : null,
         g.improvement ? el("div", null, el("i", { text: "To improve: " }), g.improvement) : null)));
   }
@@ -601,7 +631,7 @@
      supabase/6-videos-and-settings.sql. */
   const SWITCHES = [
     ["candidate_can_rewatch", "She can watch her answers again", "After a round she can replay her own videos."],
-    ["candidate_sees_grades", "She sees your scores", "Your score, skill ratings, comment and tips show when she logs in."],
+    ["candidate_sees_grades", "She sees your scores", "Your score, skill ratings, body language ticks, comment and tips show when she logs in."],
     ["allow_retakes", "She can redo a round", "Lets her start a finished round again."],
     ["breather_after_each", "Short break after each question", "A pause screen before the next question starts."],
     ["hide_question_while_answering", "Hide the question while she answers", "The question disappears when recording starts."]

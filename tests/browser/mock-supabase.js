@@ -95,6 +95,9 @@
         const okSkills = typeof sk === "object" && !Array.isArray(sk) && Object.entries(sk).every(([k, v]) =>
           ["eye_contact", "smile", "confidence", "english", "content"].includes(k) && Number.isInteger(v) && v >= 1 && v <= 5);
         if (!okSkills) return err("Skill ratings must be 1 to 5.", "22023");
+        const BODY_KEYS = ["posture", "hands", "camera", "smile_natural", "fidget", "look_away", "slouch", "touch_face"];
+        if (p.body !== undefined && (!Array.isArray(p.body) || p.body.some(b => !BODY_KEYS.includes(b)) || new Set(p.body).size !== p.body.length))
+          return err("Body language ticks are not valid.", "22023");
         if (p.score !== null && p.score !== undefined && p.score > db.settings.score_max) return err("That score is above the top score.", "22023");
         const i = db.grades.findIndex(g => g.answer_id === p.answer_id && g.grader_id === p.grader_id);
         if (i >= 0) db.grades[i] = { ...db.grades[i], ...p }; else db.grades.push({ ...p });

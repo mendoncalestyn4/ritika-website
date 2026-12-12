@@ -544,3 +544,14 @@ header .right { gap: 0.45em; }
 .store-row { display: flex; align-items: center; justify-content: space-between; gap: 0.7rem; padding: 0.65rem 0; border-top: 1px solid var(--line); }
 .store-row .row-main { min-width: 0; }
 .store-row .btn { width: auto; flex: none; margin: 0; }
+
+/* ---------- body language ticks + focus ---------- */
+.body-rate { margin: 0.7rem 0 0.2rem; }
+.body-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
+.body-chip { width: auto; margin: 0; min-height: 0; box-shadow: none; display: inline-flex; align-items: center; border: 1.5px solid var(--line-2); background: #fff; color: var(--text); border-radius: 999px; padding: 0.35rem 0.65rem; font: inherit; font-size: 0.84rem; cursor: pointer; }
+.body-chip.good.on { background: var(--green-soft); border-color: var(--green); color: var(--green); font-weight: 650; }
+.body-chip.bad.on { background: var(--red-soft); border-color: var(--red); color: #9a2323; font-weight: 650; }
+.body-chip:focus-visible { outline: 3px solid var(--navy-3); outline-offset: 2px; }
+.focus-box { margin: 0.9rem 0 0.4rem; padding: 0.8rem 0.95rem; border-radius: 14px; background: var(--gold-soft); border: 1px solid rgba(212,167,44,0.45); }
+.focus-box .focus-title { display: block; color: var(--navy); margin-bottom: 0.3rem; }
+.focus-box p { margin: 0.35rem 0 0; font-size: 0.93rem; }
