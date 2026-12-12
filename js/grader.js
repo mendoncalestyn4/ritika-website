@@ -6,12 +6,13 @@
   const $ = id => document.getElementById(id);
   App.setupTextSizes();
 
-  const SCREENS = ["loading", "problem", "list", "attempt", "questions"];
+  const SCREENS = ["loading", "problem", "list", "attempt", "questions", "settings"];
   function show(name) {
     SCREENS.forEach(s => $("screen-" + s).classList.toggle("hidden", s !== name));
-    if (name === "questions" || name === "list" || name === "attempt") {
+    if (["questions", "settings", "list", "attempt"].includes(name)) {
       $("tab-questions").classList.toggle("active", name === "questions");
-      $("tab-answers").classList.toggle("active", name !== "questions");
+      $("tab-settings").classList.toggle("active", name === "settings");
+      $("tab-answers").classList.toggle("active", name === "list" || name === "attempt");
     }
   }
 
@@ -340,6 +341,7 @@
   window.addEventListener("popstate", () => {
     const id = location.hash.slice(1);
     if (id === "questions") loadQuestions();
+    else if (id === "settings") loadSettings();
     else if (/^[0-9a-f-]{36}$/i.test(id)) openAttempt(id); else { currentAttempt = null; loadList(); }
   });
 
@@ -593,6 +595,124 @@
     btn.disabled = false;
   });
 
+
+  /* ---------- settings + video storage ----------
+     save_settings, video_storage and mark_videos_deleted are in
+     supabase/6-videos-and-settings.sql. */
+  const SWITCHES = [
+    ["candidate_can_rewatch", "She can watch her answers again", "After a round she can replay her own videos."],
+    ["candidate_sees_grades", "She sees your scores", "Your score, skill ratings, comment and tips show when she logs in."],
+    ["allow_retakes", "She can redo a round", "Lets her start a finished round again."],
+    ["breather_after_each", "Short break after each question", "A pause screen before the next question starts."],
+    ["hide_question_while_answering", "Hide the question while she answers", "The question disappears when recording starts."]
+  ];
+  const FREE_BYTES = 1024 * 1024 * 1024;   // Supabase free plan: 1 GB of files
+  const notReady = e => /function|schema cache|could not find/i.test(String(e && e.message));
+  const NOT_READY = "This isn't switched on yet. Run supabase/6-videos-and-settings.sql in Supabase first.";
+  function mb(bytes) {
+    const m = bytes / (1024 * 1024);
+    return m >= 100 ? `${Math.round(m)} MB` : `${m.toFixed(1)} MB`;
+  }
+  function setMsg(id, text) {
+    const box = $(id);
+    box.textContent = text || "";
+    box.classList.toggle("hidden", !text);
+  }
+  let savedTimer = null;
+  async function saveSetting(patch, control) {
+    setMsg("settings-error"); $("settings-saved").classList.add("hidden");
+    control.disabled = true;
+    try {
+      const row = await q(() => App.sb().rpc("save_settings", { p: patch }));
+      if (row) settings = row;
+      $("settings-saved").classList.remove("hidden");
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => $("settings-saved").classList.add("hidden"), 2500);
+    } catch (e) {
+      setMsg("settings-error", notReady(e) ? NOT_READY : "Couldn't save: " + App.friendlyError(e));
+    }
+    control.disabled = false;
+    drawSwitches();
+  }
+  function drawSwitches() {
+    App.put($("settings-list"), SWITCHES.map(([key, title, note]) => {
+      const sw = el("button", { class: "switch", type: "button", role: "switch", id: "set-" + key,
+        "aria-checked": settings[key] ? "true" : "false", "aria-label": title });
+      sw.addEventListener("click", () => saveSetting({ [key]: !settings[key] }, sw));
+      return el("div", { class: "set-row" },
+        el("label", { class: "set-text", for: "set-" + key }, el("b", { text: title }), el("span", { class: "muted small", text: note })),
+        sw);
+    }));
+    const sel = $("set-score-max");
+    const cur = settings.score_max || 10;
+    const opts = [...new Set([5, 10, 20, 100, cur])].sort((a, b) => a - b);
+    sel.replaceChildren(...opts.map(n => el("option", { value: String(n), text: `Out of ${n}` })));
+    sel.value = String(cur);
+  }
+  $("set-score-max").addEventListener("change", e => saveSetting({ score_max: Number(e.target.value) }, e.target));
+
+  async function drawStorage() {
+    setMsg("storage-error");
+    const list = $("storage-list");
+    try {
+      const [rows, total] = await Promise.all([
+        q(() => App.sb().rpc("video_storage")),
+        q(() => App.sb().rpc("video_storage_total"))
+      ]);
+      const used = Number(total) || 0;
+      const pct = Math.min(100, used / FREE_BYTES * 100);
+      $("storage-fill").style.width = pct.toFixed(1) + "%";
+      $("storage-fill").parentElement.classList.toggle("full", pct >= 85);
+      const finished = (rows || []).filter(r => r.finished_at && r.videos > 0);
+      const perRound = finished.length ? finished.reduce((t, r) => t + Number(r.bytes), 0) / finished.length : 0;
+      const room = perRound > 0 ? Math.max(0, Math.floor((FREE_BYTES - used) / perRound)) : null;
+      $("storage-text").textContent = `${mb(used)} of 1 GB used` +
+        (room === null ? "." : `, room for about ${room} more round${room === 1 ? "" : "s"}.`);
+      if (!rows || !rows.length) { App.put(list, el("p", { class: "muted small", text: "No videos saved yet." })); return; }
+      App.put(list, rows.slice().reverse().map(r => {
+        const who = el("div", { class: "row-main" },
+          el("div", { class: "who", text: `Round ${r.round || "?"} · ${fmtDate(r.started_at)}` }),
+          el("div", { class: "muted small", text: `${r.videos} video${r.videos === 1 ? "" : "s"} · ${mb(Number(r.bytes))}` }));
+        if (!r.finished_at) return el("div", { class: "store-row" }, who, el("span", { class: "tag", text: "Not finished" }));
+        const btn = el("button", { class: "btn outline small-btn", type: "button", text: "Delete videos" });
+        btn.addEventListener("click", () => deleteRound(r, btn));
+        return el("div", { class: "store-row" }, who, btn);
+      }));
+    } catch (e) {
+      $("storage-text").textContent = "";
+      list.replaceChildren();
+      setMsg("storage-error", notReady(e) ? NOT_READY : "Couldn't check storage: " + App.friendlyError(e));
+    }
+  }
+
+  async function deleteRound(r, btn) {
+    if (!confirm(`Delete the ${r.videos} video${r.videos === 1 ? "" : "s"} from round ${r.round}? Scores, comments and tips stay. This can't be undone.`)) return;
+    setMsg("storage-error");
+    btn.disabled = true; btn.textContent = "Deleting…";
+    try {
+      const rows = await q(() => App.sb().from("answers").select("video_path")
+        .eq("attempt_id", r.attempt_id).is("video_deleted_at", null).not("video_path", "is", null));
+      const paths = rows.map(x => x.video_path);
+      if (paths.length) {
+        await q(() => App.sb().storage.from("answers").remove(paths));
+        await q(() => App.sb().rpc("mark_videos_deleted", { p_paths: paths }));
+      }
+    } catch (e) {
+      setMsg("storage-error", notReady(e) ? NOT_READY : "Couldn't delete: " + App.friendlyError(e));
+    }
+    drawStorage();
+  }
+
+  async function loadSettings() {
+    if (location.hash !== "#settings") history.pushState(null, "", "#settings");
+    currentAttempt = null;
+    setMsg("settings-error"); $("settings-saved").classList.add("hidden");
+    drawSwitches();
+    show("settings");
+    drawStorage();
+  }
+  $("tab-settings").addEventListener("click", loadSettings);
+
   $("tab-questions").addEventListener("click", loadQuestions);
   $("tab-answers").addEventListener("click", () => { history.pushState(null, "", location.pathname); currentAttempt = null; loadList(); });
 
@@ -613,6 +733,7 @@
     }
     const id = location.hash.slice(1);
     if (id === "questions") loadQuestions();
+    else if (id === "settings") loadSettings();
     else if (/^[0-9a-f-]{36}$/i.test(id)) openAttempt(id); else loadList();
   }
   init();

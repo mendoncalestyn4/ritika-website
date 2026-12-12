@@ -30,6 +30,7 @@
 <nav class="tabs" aria-label="Sections">
   <button class="tab active" id="tab-answers">Answers</button>
   <button class="tab" id="tab-questions">Questions</button>
+  <button class="tab" id="tab-settings">Settings</button>
 </nav>
 
 <main class="wide">
@@ -77,6 +78,30 @@
     </div>
 
     <div id="round-list"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="screen-settings" class="hidden">
+    <div class="card">
+      <h1>Settings</h1>
+      <p class="muted small">Changes save as soon as you tap them.</p>
+      <div id="settings-list"></div>
+      <div class="set-row">
+        <label for="set-score-max" class="set-text"><b>Top score</b><span class="muted small">Scores you've already given stay as they are.</span></label>
+        <select id="set-score-max"></select>
+      </div>
+      <p class="small ok-text hidden" id="settings-saved" role="status">Saved.</p>
+      <div class="error hidden" id="settings-error"></div>
+    </div>
+
+    <div class="card">
+      <h2>Video storage</h2>
+      <p class="muted small" id="storage-text">Checking…</p>
+      <div class="bar storage-bar" aria-hidden="true"><div id="storage-fill" style="width:0"></div></div>
+      <p class="muted small">Deleting a round's videos keeps its scores, comments and tips. Only finished rounds can be deleted.</p>
+      <div id="storage-list"></div>
+      <div class="error hidden" id="storage-error"></div>
+    </div>
   </section>
 
   <!-- ONE ATTEMPT -->

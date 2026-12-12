@@ -146,7 +146,7 @@ select test.check('g1: cannot note time away', test.try(format($q$select public.
 select test.check('g1: cannot insert questions directly', test.try($q$insert into public.questions (text) values ('x')$q$), 'blocked');
 select test.check('g1: cannot edit questions directly', test.val($q$with u as (update public.questions set text = 'x' returning 1) select count(*) from u$q$), 'blocked');
 select test.check('g1: cannot clear a video from an answer', test.try(format($q$update public.answers set video_path = null where id = '%s'$q$, :'ans1')), 'blocked');
-select test.check('g1: cannot delete videos', test.val($q$with d as (delete from storage.objects returning 1) select count(*) from d$q$), '0');
+select test.check('g1: cannot delete files outside the video bucket', test.val($q$with d as (delete from storage.objects where bucket_id <> 'answers' returning 1) select count(*) from d$q$), '0');
 select test.check('g1: cannot replace videos', test.val($q$with u as (update storage.objects set name = name returning 1) select count(*) from u$q$), '0');
 select test.check('g1: videos still there', test.val('select count(*) from storage.objects'), '2');
 reset role;
@@ -466,6 +466,49 @@ select test.check('email: a failed email never stops the round finishing',
 select test.check('email: round still marked finished', (select (finished_at is not null)::text from public.attempts where id = '99999999-0000-0000-0000-000000000002'), 'true');
 select public.set_ping_key('');
 select test.check('email: off when the key is cleared', (public.send_test_ping() like 'Nothing sent%')::text, 'true');
+
+-- ---------------- settings tab ----------------
+set role authenticated;
+set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+select test.check('cand: cannot change settings', test.try($q$select public.save_settings('{"allow_retakes": true}')$q$), 'blocked');
+select test.check('cand: cannot see storage use', test.try('select * from public.video_storage()'), 'blocked');
+select test.check('cand: cannot mark videos deleted', test.try($q$select public.mark_videos_deleted(array['x'])$q$), 'blocked');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
+select test.check('no role: cannot change settings', test.try($q$select public.save_settings('{"allow_retakes": true}')$q$), 'blocked');
+reset role;
+update public.settings set candidate_can_rewatch = false, allow_retakes = false, score_max = 10;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: turns rewatch on', test.val($q$select public.save_settings('{"candidate_can_rewatch": true}')->>'candidate_can_rewatch'$q$), 'true');
+select test.check('g1: other switches untouched', test.val($q$select public.save_settings('{}')->>'allow_retakes'$q$), 'false');
+select test.check('g1: top score changed', test.val($q$select public.save_settings('{"score_max": 20}')->>'score_max'$q$), '20');
+select test.check('g1: top score 0 refused', test.try($q$select public.save_settings('{"score_max": 0}')$q$), 'blocked');
+select test.check('g1: half top score refused', test.try($q$select public.save_settings('{"score_max": 7.5}')$q$), 'blocked');
+select test.check('g1: switch as text refused', test.try($q$select public.save_settings('{"allow_retakes": "yes"}')$q$), 'blocked');
+select test.check('g1: unknown keys ignored', test.val($q$select public.save_settings('{"id": 5, "candidate_sees_grades": false}')->>'id'$q$), '1');
+reset role;
+select test.check('db: settings saved', (select candidate_can_rewatch || '/' || score_max || '/' || candidate_sees_grades from public.settings), 'true/20/false');
+update public.settings set score_max = 10, candidate_sees_grades = true;
+
+-- ---------------- video storage and deleting ----------------
+insert into public.attempts (id, candidate_id, round, finished_at) values ('99999999-0000-0000-0000-000000000003', '11111111-1111-1111-1111-111111111111', 11, now());
+insert into public.answers (attempt_id, number, question_text, prep_seconds, answer_seconds, video_path) values
+  ('99999999-0000-0000-0000-000000000003', 1, 'q', 10, 10, 'del/a.webm'),
+  ('99999999-0000-0000-0000-000000000003', 2, 'q', 10, 10, 'del/b.webm');
+insert into storage.objects (bucket_id, name, metadata) values
+  ('answers', 'del/a.webm', '{"size": 1000}'), ('answers', 'del/b.webm', '{"size": 2500}');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+select test.check('g1: storage per round', test.val($q$select videos || '/' || bytes from public.video_storage() where round = 11$q$), '2/3500');
+select test.check('g1: storage total counts the bucket', test.val($q$select (public.video_storage_total() >= 3500)::text$q$), 'true');
+select test.check('g1: marking before deleting changes nothing', test.val($q$select public.mark_videos_deleted(array['del/a.webm','del/b.webm'])$q$), '0');
+select test.check('g1: deletes one video', test.val($q$with d as (delete from storage.objects where name = 'del/a.webm' returning 1) select count(*) from d$q$), '1');
+select test.check('g1: marks only the deleted one', test.val($q$select public.mark_videos_deleted(array['del/a.webm','del/b.webm'])$q$), '1');
+select test.check('g1: storage drops after delete', test.val($q$select videos || '/' || bytes from public.video_storage() where round = 11$q$), '1/2500');
+reset role;
+select test.check('db: scores side kept, deleted date set', (select count(*) filter (where video_deleted_at is not null) || '/' || count(*) from public.answers where attempt_id = '99999999-0000-0000-0000-000000000003'), '1/2');
 
 \echo
 select (case when pass then 'PASS  ' else 'FAIL  ' end) || name from test.results order by n;

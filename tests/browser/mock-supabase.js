@@ -79,6 +79,7 @@
       eq(c, v) { st.filters.push(r => String(r[c]) === String(v)); return b; },
       in(c, vs) { st.filters.push(r => vs.map(String).includes(String(r[c]))); return b; },
       not(c) { st.filters.push(r => r[c] !== null && r[c] !== undefined); return b; },
+      is(c, v) { st.filters.push(r => v === null ? (r[c] === null || r[c] === undefined) : r[c] === v); return b; },
       order(c, o) { st.order = [c, !(o && o.ascending === false)]; return b; },
       maybeSingle() { st.single = true; return b; },
       upsert(obj) { st.op = "upsert"; st.payload = obj; return b; },
@@ -130,6 +131,39 @@
     return rs.length ? Math.min(...rs) : null;
   }
   const rpcs = {
+    save_settings({ p }) {
+      if (role() !== "grader") return err("Only the grader can change settings", "P0001");
+      p = p || {};
+      if (p.score_max !== undefined && !(Number.isInteger(p.score_max) && p.score_max >= 1 && p.score_max <= 100)) return err("The top score must be a whole number from 1 to 100", "P0001");
+      for (const k of ["candidate_can_rewatch", "candidate_sees_grades", "allow_retakes", "breather_after_each", "hide_question_while_answering"]) {
+        if (p[k] === undefined) continue;
+        if (typeof p[k] !== "boolean") return err("Switches must be on or off", "P0001");
+        db.settings[k] = p[k];
+      }
+      if (p.score_max !== undefined) db.settings.score_max = p.score_max;
+      db.calls = (db.calls || []).concat([{ rpc: "save_settings", p }]);
+      save();
+      return { data: { ...db.settings }, error: null };
+    },
+    video_storage() {
+      if (role() !== "grader") return err("Only the grader can see this", "P0001");
+      const rows = db.attempts.map(a => {
+        const objs = db.answers.filter(x => x.attempt_id === a.id && x.video_path && db.objects[x.video_path]).map(x => db.objects[x.video_path]);
+        return { attempt_id: a.id, round: a.round, started_at: a.started_at, finished_at: a.finished_at, videos: objs.length, bytes: objs.reduce((t, o) => t + (o.size || 0), 0) };
+      }).filter(r => r.videos > 0).sort((a, b) => a.started_at < b.started_at ? -1 : 1);
+      return { data: rows, error: null };
+    },
+    video_storage_total() {
+      if (role() !== "grader") return err("Only the grader can see this", "P0001");
+      return { data: Object.values(db.objects).reduce((t, o) => t + (o.size || 0), 0), error: null };
+    },
+    mark_videos_deleted({ p_paths }) {
+      if (role() !== "grader") return err("Only the grader can do this", "P0001");
+      let n = 0;
+      db.answers.forEach(x => { if ((p_paths || []).includes(x.video_path) && !x.video_deleted_at && !db.objects[x.video_path]) { x.video_deleted_at = new Date().toISOString(); n++; } });
+      save();
+      return { data: n, error: null };
+    },
     site_logins() {
       if (role() !== "grader") return err("Only the grader can see this", "P0001");
       const rows = db.profiles.map(p => ({ email: db.users.find(u => u.id === p.id).email, role: p.role, display_name: p.display_name, me: p.id === uid() }))
@@ -360,7 +394,11 @@
         },
         async remove(paths) {
           await later();
-          return { data: [], error: null };  // no one may delete videos
+          if (role() !== "grader") return { data: [], error: null };  // only the grader may delete videos
+          const gone = paths.filter(p => db.objects[p]);
+          gone.forEach(p => { delete db.objects[p]; });
+          save();
+          return { data: gone.map(name => ({ name })), error: null };
         }
       };
     }

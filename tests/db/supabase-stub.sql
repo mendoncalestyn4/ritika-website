@@ -19,7 +19,7 @@ create table storage.buckets (
 create table storage.objects (
   id uuid primary key default gen_random_uuid(),
   bucket_id text references storage.buckets(id),
-  name text, owner uuid default auth.uid(),
+  name text, owner uuid default auth.uid(), metadata jsonb,
   unique (bucket_id, name));
 create function storage.foldername(name text) returns text[] language plpgsql
 as $$ declare _parts text[]; begin
